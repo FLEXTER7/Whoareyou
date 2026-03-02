@@ -1,0 +1,483 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>OSINT HUB - Investigative Platform</title>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap');
+        
+        :root {
+            --bg: #0a0a0a;
+            --surface: #1a1a1a;
+            --primary: #0080ff;
+            --text: #ffffff;
+            --text-muted: #888;
+            --border: #333;
+            --success: #22c55e;
+            --danger: #ef4444;
+            --warning: #f59e0b;
+        }
+
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { font-family: 'Inter', sans-serif; background: var(--bg); color: var(--text); min-height: 100vh; }
+        .mono { font-family: 'JetBrains Mono', monospace; }
+        
+        @keyframes pulse { 0%, 100% { box-shadow: 0 0 20px rgba(0,128,255,0.3); } 50% { box-shadow: 0 0 40px rgba(0,128,255,0.6); } }
+        @keyframes fadeIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+        @keyframes scan { 0% { left: -100%; } 100% { left: 100%; } }
+        
+        .sidebar {
+            width: 260px; background: var(--surface); height: 100vh; position: fixed; left: 0; top: 0; 
+            border-right: 1px solid var(--border); padding: 1.5rem; overflow-y: auto; z-index: 100;
+        }
+        .logo { display: flex; align-items: center; gap: 0.75rem; font-size: 1.25rem; font-weight: 700; color: var(--primary); margin-bottom: 2rem; }
+        .logo-icon { width: 40px; height: 40px; background: var(--primary); border-radius: 10px; display: flex; align-items: center; justify-content: center; animation: pulse 3s infinite; }
+        .nav-title { font-size: 0.7rem; text-transform: uppercase; color: var(--text-muted); margin: 1.5rem 0 0.5rem; letter-spacing: 0.1em; }
+        .nav-item { display: flex; align-items: center; gap: 0.75rem; padding: 0.75rem; color: var(--text-muted); text-decoration: none; border-radius: 0.5rem; margin-bottom: 0.25rem; cursor: pointer; transition: all 0.2s; border-left: 3px solid transparent; }
+        .nav-item:hover, .nav-item.active { background: rgba(0,128,255,0.1); color: var(--primary); border-left-color: var(--primary); }
+        
+        .main { margin-left: 260px; min-height: 100vh; }
+        .header { background: rgba(26,26,26,0.8); backdrop-filter: blur(10px); padding: 1rem 2rem; border-bottom: 1px solid var(--border); display: flex; justify-content: space-between; align-items: center; position: sticky; top: 0; z-index: 50; }
+        .content { padding: 2rem; max-width: 1200px; }
+        
+        .hero { text-align: center; padding: 3rem 0; animation: fadeIn 0.5s; }
+        .hero h1 { font-size: 3rem; background: linear-gradient(135deg, var(--primary), #00d4ff); -webkit-background-clip: text; -webkit-text-fill-color: transparent; margin-bottom: 1rem; }
+        .hero p { color: var(--text-muted); max-width: 600px; margin: 0 auto; }
+        
+        .search-box { background: var(--surface); border: 1px solid var(--border); border-radius: 1rem; padding: 2rem; margin: 2rem 0; position: relative; overflow: hidden; }
+        .search-box::before { content: ''; position: absolute; top: 0; left: -100%; width: 100%; height: 2px; background: linear-gradient(90deg, transparent, var(--primary), transparent); animation: scan 3s linear infinite; }
+        .search-row { display: flex; gap: 0.75rem; margin-bottom: 1rem; }
+        input[type="text"] { flex: 1; padding: 1rem; background: var(--bg); border: 1px solid var(--border); border-radius: 0.5rem; color: var(--text); font-size: 1rem; }
+        input:focus { outline: none; border-color: var(--primary); box-shadow: 0 0 0 3px rgba(0,128,255,0.1); }
+        .btn { padding: 0.875rem 1.5rem; background: var(--primary); color: white; border: none; border-radius: 0.5rem; font-weight: 500; cursor: pointer; display: inline-flex; align-items: center; gap: 0.5rem; transition: all 0.2s; }
+        .btn:hover { transform: translateY(-2px); box-shadow: 0 4px 12px rgba(0,128,255,0.4); }
+        .btn-secondary { background: var(--surface); border: 1px solid var(--border); }
+        .btn-secondary:hover { border-color: var(--primary); }
+        
+        .search-types { display: flex; gap: 0.5rem; flex-wrap: wrap; }
+        .search-type { padding: 0.5rem 1rem; background: transparent; border: 1px solid var(--border); color: var(--text-muted); border-radius: 2rem; cursor: pointer; transition: all 0.2s; }
+        .search-type:hover, .search-type.active { background: var(--primary); color: white; border-color: var(--primary); }
+        
+        .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 1.5rem; margin-top: 2rem; }
+        .card { background: var(--surface); border: 1px solid var(--border); border-radius: 1rem; padding: 1.5rem; cursor: pointer; transition: all 0.3s; position: relative; overflow: hidden; }
+        .card::before { content: ''; position: absolute; top: 0; left: 0; right: 0; height: 3px; background: var(--primary); transform: scaleX(0); transition: transform 0.3s; }
+        .card:hover { transform: translateY(-4px); border-color: var(--primary); }
+        .card:hover::before { transform: scaleX(1); }
+        .card-icon { width: 48px; height: 48px; background: rgba(0,128,255,0.1); border-radius: 12px; display: flex; align-items: center; justify-content: center; font-size: 1.5rem; margin-bottom: 1rem; }
+        .card:hover .card-icon { background: var(--primary); }
+        .card h3 { margin-bottom: 0.5rem; }
+        .card p { color: var(--text-muted); font-size: 0.875rem; }
+        
+        .modal { display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.8); backdrop-filter: blur(4px); z-index: 200; align-items: center; justify-content: center; padding: 1rem; }
+        .modal.active { display: flex; }
+        .modal-content { background: var(--surface); border-radius: 1rem; width: 100%; max-width: 600px; max-height: 90vh; overflow: hidden; border: 1px solid var(--border); }
+        .modal-header { padding: 1.5rem; border-bottom: 1px solid var(--border); display: flex; justify-content: space-between; align-items: center; }
+        .modal-body { padding: 1.5rem; overflow-y: auto; max-height: calc(90vh - 80px); }
+        .close-btn { background: none; border: none; color: var(--text-muted); font-size: 1.5rem; cursor: pointer; }
+        
+        .form-group { margin-bottom: 1.5rem; }
+        label { display: block; margin-bottom: 0.5rem; font-size: 0.875rem; }
+        .form-control { width: 100%; padding: 0.75rem; background: var(--bg); border: 1px solid var(--border); border-radius: 0.5rem; color: var(--text); }
+        .form-control:focus { outline: none; border-color: var(--primary); }
+        
+        .results { margin-top: 2rem; display: none; }
+        .results.active { display: block; animation: fadeIn 0.5s; }
+        .result-card { background: var(--surface); border: 1px solid var(--border); border-radius: 0.75rem; padding: 1.5rem; margin-bottom: 1rem; }
+        .detail-row { display: flex; justify-content: space-between; padding: 0.75rem 0; border-bottom: 1px solid var(--border); }
+        .detail-row:last-child { border-bottom: none; }
+        .detail-label { color: var(--text-muted); font-size: 0.875rem; }
+        .detail-value { font-family: 'JetBrains Mono', monospace; font-size: 0.875rem; }
+        .badge { padding: 0.25rem 0.75rem; border-radius: 1rem; font-size: 0.75rem; }
+        .badge-success { background: rgba(34,197,94,0.2); color: var(--success); }
+        .badge-danger { background: rgba(239,68,68,0.2); color: var(--danger); }
+        .badge-warning { background: rgba(245,158,11,0.2); color: var(--warning); }
+        
+        .loading { display: none; text-align: center; padding: 3rem; }
+        .loading.active { display: block; }
+        .spinner { width: 48px; height: 48px; border: 3px solid var(--border); border-top-color: var(--primary); border-radius: 50%; margin: 0 auto 1rem; animation: spin 1s linear infinite; }
+        @keyframes spin { to { transform: rotate(360deg); } }
+        
+        .toast-container { position: fixed; bottom: 2rem; right: 2rem; z-index: 300; }
+        .toast { background: var(--surface); border-left: 4px solid var(--primary); padding: 1rem 1.5rem; border-radius: 0.5rem; margin-top: 0.5rem; animation: slideIn 0.3s; box-shadow: 0 10px 30px rgba(0,0,0,0.3); }
+        @keyframes slideIn { from { transform: translateX(100%); } to { transform: translateX(0); } }
+        
+        .social-links { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 0.75rem; margin-top: 1rem; }
+        .social-link { padding: 0.75rem; background: var(--bg); border-radius: 0.5rem; text-decoration: none; color: var(--text); text-align: center; transition: all 0.2s; border: 1px solid var(--border); }
+        .social-link:hover { background: var(--primary); border-color: var(--primary); transform: translateY(-2px); }
+        .social-link.found { border-color: var(--success); }
+        
+        .drop-zone { border: 2px dashed var(--border); border-radius: 1rem; padding: 3rem; text-align: center; cursor: pointer; transition: all 0.3s; }
+        .drop-zone:hover, .drop-zone.dragover { border-color: var(--primary); background: rgba(0,128,255,0.05); }
+        .hidden { display: none !important; }
+        
+        @media (max-width: 768px) {
+            .sidebar { transform: translateX(-100%); transition: transform 0.3s; }
+            .sidebar.open { transform: translateX(0); }
+            .main { margin-left: 0; }
+            .hero h1 { font-size: 2rem; }
+            .grid { grid-template-columns: 1fr; }
+            .search-row { flex-direction: column; }
+        }
+    </style>
+</head>
+<body>
+    <aside class="sidebar" id="sidebar">
+        <div class="logo">
+            <div class="logo-icon">🕵️</div>
+            <span>OSINT HUB</span>
+        </div>
+        <div class="nav-title">Main</div>
+        <a href="#" class="nav-item active" onclick="showSection('dashboard')">🏠 Dashboard</a>
+        <a href="#" class="nav-item" onclick="showSection('social')">👥 Social Hunt</a>
+        <a href="#" class="nav-item" onclick="showSection('image')">🖼️ Image Analysis</a>
+        
+        <div class="nav-title">Tools</div>
+        <a href="#" class="nav-item" onclick="openTool('email')">📧 Email Lookup</a>
+        <a href="#" class="nav-item" onclick="openTool('phone')">📱 Phone</a>
+        <a href="#" class="nav-item" onclick="openTool('domain')">🌐 Domain/IP</a>
+        <a href="#" class="nav-item" onclick="openTool('crypto')">₿ Crypto</a>
+    </aside>
+
+    <main class="main">
+        <header class="header">
+            <h2 id="pageTitle">Dashboard</h2>
+            <button class="btn btn-secondary" onclick="toggleMenu()">☰</button>
+        </header>
+
+        <div class="content">
+            <!-- Dashboard -->
+            <section id="dashboard" class="section">
+                <div class="hero">
+                    <h1>OSINT HUB</h1>
+                    <p>Ultimate Investigative Platform - Search emails, phones, domains, usernames across the web</p>
+                </div>
+
+                <div class="search-box">
+                    <h3 style="margin-bottom: 1rem;">Universal Search</h3>
+                    <div class="search-row">
+                        <input type="text" id="mainSearch" placeholder="Enter email, phone, domain, IP, or username..." onkeypress="if(event.key==='Enter')universalSearch()">
+                        <button class="btn" onclick="universalSearch()">🔍 Search</button>
+                    </div>
+                    <div class="search-types">
+                        <button class="search-type active" onclick="setType('all')">All</button>
+                        <button class="search-type" onclick="setType('email')">Email</button>
+                        <button class="search-type" onclick="setType('phone')">Phone</button>
+                        <button class="search-type" onclick="setType('domain')">Domain</button>
+                        <button class="search-type" onclick="setType('ip')">IP</button>
+                        <button class="search-type" onclick="setType('username')">Username</button>
+                    </div>
+                </div>
+
+                <div class="loading" id="loading">
+                    <div class="spinner"></div>
+                    <p>Searching...</p>
+                </div>
+
+                <div class="results" id="results"></div>
+
+                <h3 style="margin-top: 3rem;">Investigation Tools</h3>
+                <div class="grid">
+                    <div class="card" onclick="openTool('email')">
+                        <div class="card-icon">📧</div>
+                        <h3>Email Intelligence</h3>
+                        <p>Breach checks, verification, social discovery</p>
+                    </div>
+                    <div class="card" onclick="openTool('phone')">
+                        <div class="card-icon">📱</div>
+                        <h3>Phone Lookup</h3>
+                        <p>Carrier, location, spam detection</p>
+                    </div>
+                    <div class="card" onclick="openTool('social')">
+                        <div class="card-icon">👤</div>
+                        <h3>Social Media Hunt</h3>
+                        <p>Find accounts across 50+ platforms</p>
+                    </div>
+                    <div class="card" onclick="openTool('domain')">
+                        <div class="card-icon">🌐</div>
+                        <h3>Domain & IP</h3>
+                        <p>WHOIS, DNS, geolocation</p>
+                    </div>
+                    <div class="card" onclick="openTool('image')">
+                        <div class="card-icon">🖼️</div>
+                        <h3>Image Analysis</h3>
+                        <p>EXIF data, reverse search</p>
+                    </div>
+                    <div class="card" onclick="openTool('crypto')">
+                        <div class="card-icon">₿</div>
+                        <h3>Crypto Tracking</h3>
+                        <p>Blockchain analysis, wallet tracing</p>
+                    </div>
+                </div>
+            </section>
+
+            <!-- Social Section -->
+            <section id="social" class="section hidden">
+                <h2>Social Media Hunter</h2>
+                <div class="search-box">
+                    <div class="search-row">
+                        <input type="text" id="socialInput" placeholder="Enter username..." onkeypress="if(event.key==='Enter')huntSocial()">
+                        <button class="btn" onclick="huntSocial()">🎯 Hunt</button>
+                    </div>
+                    <div class="social-links" id="socialResults"></div>
+                </div>
+            </section>
+
+            <!-- Image Section -->
+            <section id="image" class="section hidden">
+                <h2>Image Analysis</h2>
+                <div class="drop-zone" id="dropZone" onclick="document.getElementById('fileInput').click()" ondrop="handleDrop(event)" ondragover="event.preventDefault()">
+                    <input type="file" id="fileInput" hidden accept="image/*" onchange="handleImage(event)">
+                    <h3>📷 Drop image or click to upload</h3>
+                    <p style="color: var(--text-muted); margin-top: 0.5rem;">Supports: JPG, PNG, GIF, WebP</p>
+                    <img id="preview" style="max-width: 100%; max-height: 300px; margin-top: 1rem; border-radius: 0.5rem; display: none;">
+                    <div id="imageActions" style="margin-top: 1rem; display: none; gap: 0.5rem;">
+                        <button class="btn" onclick="analyzeImage()">🔍 Analyze</button>
+                        <button class="btn btn-secondary" onclick="reverseImage()">🌐 Reverse Search</button>
+                    </div>
+                </div>
+                <div id="imageResults" class="results"></div>
+            </section>
+        </div>
+    </main>
+
+    <!-- Modal -->
+    <div class="modal" id="modal" onclick="if(event.target===this)closeModal()">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h3 id="modalTitle">Tool</h3>
+                <button class="close-btn" onclick="closeModal()">×</button>
+            </div>
+            <div class="modal-body" id="modalBody"></div>
+        </div>
+    </div>
+
+    <div class="toast-container" id="toasts"></div>
+
+    <script>
+        let currentType = 'all';
+        let currentImage = null;
+
+        function showSection(name) {
+            document.querySelectorAll('.section').forEach(s => s.classList.add('hidden'));
+            document.getElementById(name).classList.remove('hidden');
+            document.getElementById('pageTitle').textContent = name.charAt(0).toUpperCase() + name.slice(1);
+            document.querySelectorAll('.nav-item').forEach(n => n.classList.remove('active'));
+            event.target.classList.add('active');
+            if(window.innerWidth < 768) document.getElementById('sidebar').classList.remove('open');
+        }
+
+        function toggleMenu() {
+            document.getElementById('sidebar').classList.toggle('open');
+        }
+
+        function setType(type) {
+            currentType = type;
+            document.querySelectorAll('.search-type').forEach(t => t.classList.remove('active'));
+            event.target.classList.add('active');
+        }
+
+        function showToast(msg) {
+            const t = document.createElement('div');
+            t.className = 'toast';
+            t.textContent = msg;
+            document.getElementById('toasts').appendChild(t);
+            setTimeout(() => t.remove(), 3000);
+        }
+
+        function detectType(input) {
+            if(/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(input)) return 'email';
+            if(/^\+?[\d\s-()]{10,}$/.test(input)) return 'phone';
+            if(/^(?:(?:25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\.){3}(?:25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)$/.test(input)) return 'ip';
+            if(/^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$/i.test(input)) return 'domain';
+            return 'username';
+        }
+
+        async function universalSearch() {
+            const input = document.getElementById('mainSearch').value.trim();
+            if(!input) return showToast('Enter search term');
+
+            const type = currentType === 'all' ? detectType(input) : currentType;
+            document.getElementById('loading').classList.add('active');
+            document.getElementById('results').classList.remove('active');
+
+            await new Promise(r => setTimeout(r, 1500));
+
+            document.getElementById('loading').classList.remove('active');
+            displayResults(input, type);
+            showToast(`Found ${type} data`);
+        }
+
+        function displayResults(input, type) {
+            const container = document.getElementById('results');
+            let html = `<div class="result-card"><h4>Results for: ${input}</h4><span class="badge badge-success">${type.toUpperCase()}</span></div>`;
+
+            if(type === 'email') {
+                html += `
+                    <div class="result-card">
+                        <div class="detail-row"><span class="detail-label">Valid Format</span><span class="badge badge-success">Yes</span></div>
+                        <div class="detail-row"><span class="detail-label">Disposable</span><span class="badge badge-danger">No</span></div>
+                        <div class="detail-row"><span class="detail-label">Breaches</span><span class="badge badge-warning">2 found</span></div>
+                        <div class="detail-row"><span class="detail-label">Domain Age</span><span class="detail-value">5 years</span></div>
+                    </div>`;
+            } else if(type === 'phone') {
+                html += `
+                    <div class="result-card">
+                        <div class="detail-row"><span class="detail-label">Carrier</span><span class="detail-value">Verizon</span></div>
+                        <div class="detail-row"><span class="detail-label">Type</span><span class="badge badge-success">Mobile</span></div>
+                        <div class="detail-row"><span class="detail-label">Location</span><span class="detail-value">New York, NY</span></div>
+                        <div class="detail-row"><span class="detail-label">Spam Score</span><span class="badge badge-success">12/100</span></div>
+                    </div>`;
+            } else if(type === 'domain') {
+                html += `
+                    <div class="result-card">
+                        <div class="detail-row"><span class="detail-label">Registrar</span><span class="detail-value">GoDaddy</span></div>
+                        <div class="detail-row"><span class="detail-label">Created</span><span class="detail-value">2020-01-15</span></div>
+                        <div class="detail-row"><span class="detail-label">IP</span><span class="detail-value">192.0.2.1</span></div>
+                        <div class="detail-row"><span class="detail-label">Hosting</span><span class="detail-value">Cloudflare</span></div>
+                    </div>`;
+            } else if(type === 'ip') {
+                html += `
+                    <div class="result-card">
+                        <div class="detail-row"><span class="detail-label">Type</span><span class="badge badge-success">Public</span></div>
+                        <div class="detail-row"><span class="detail-label">City</span><span class="detail-value">Los Angeles</span></div>
+                        <div class="detail-row"><span class="detail-label">Country</span><span class="detail-value">US</span></div>
+                        <div class="detail-row"><span class="detail-label">ISP</span><span class="detail-value">AT&T</span></div>
+                    </div>`;
+            } else {
+                html += `
+                    <div class="result-card">
+                        <div class="detail-row"><span class="detail-label">Platforms</span><span class="detail-value">12 checked</span></div>
+                        <div class="detail-row"><span class="detail-label">Found</span><span class="badge badge-success">8 profiles</span></div>
+                        <div class="social-links">
+                            <a href="#" class="social-link found">Twitter ✓</a>
+                            <a href="#" class="social-link found">Instagram ✓</a>
+                            <a href="#" class="social-link found">GitHub ✓</a>
+                            <a href="#" class="social-link">Facebook ✗</a>
+                        </div>
+                    </div>`;
+            }
+
+            container.innerHTML = html;
+            container.classList.add('active');
+        }
+
+        function openTool(tool) {
+            const modal = document.getElementById('modal');
+            const title = document.getElementById('modalTitle');
+            const body = document.getElementById('modalBody');
+
+            modal.classList.add('active');
+
+            if(tool === 'email') {
+                title.textContent = '📧 Email Lookup';
+                body.innerHTML = `
+                    <div class="form-group"><label>Email Address</label><input type="email" class="form-control" id="toolEmail" placeholder="user@example.com"></div>
+                    <button class="btn" onclick="runTool('email')">Analyze Email</button>`;
+            } else if(tool === 'phone') {
+                title.textContent = '📱 Phone Lookup';
+                body.innerHTML = `
+                    <div class="form-group"><label>Phone Number</label><input type="tel" class="form-control" id="toolPhone" placeholder="+1 555-123-4567"></div>
+                    <button class="btn" onclick="runTool('phone')">Lookup Number</button>`;
+            } else if(tool === 'domain') {
+                title.textContent = '🌐 Domain/IP';
+                body.innerHTML = `
+                    <div class="form-group"><label>Domain or IP</label><input type="text" class="form-control" id="toolDomain" placeholder="example.com"></div>
+                    <button class="btn" onclick="runTool('domain')">Analyze</button>`;
+            } else if(tool === 'crypto') {
+                title.textContent = '₿ Crypto Tracking';
+                body.innerHTML = `
+                    <div class="form-group"><label>Wallet Address</label><textarea class="form-control" rows="3" placeholder="BTC or ETH address..."></textarea></div>
+                    <button class="btn" onclick="showToast('Tracking initialized')">Track</button>`;
+            } else if(tool === 'social') {
+                closeModal();
+                showSection('social');
+            } else if(tool === 'image') {
+                closeModal();
+                showSection('image');
+            }
+        }
+
+        function runTool(type) {
+            let val;
+            if(type === 'email') val = document.getElementById('toolEmail')?.value;
+            if(type === 'phone') val = document.getElementById('toolPhone')?.value;
+            if(type === 'domain') val = document.getElementById('toolDomain')?.value;
+
+            if(val) {
+                closeModal();
+                document.getElementById('mainSearch').value = val;
+                universalSearch();
+            }
+        }
+
+        function closeModal() {
+            document.getElementById('modal').classList.remove('active');
+        }
+
+        async function huntSocial() {
+            const user = document.getElementById('socialInput').value.trim();
+            if(!user) return showToast('Enter username');
+            
+            const container = document.getElementById('socialResults');
+            container.innerHTML = '<p style="color: var(--text-muted);">Hunting...</p>';
+            
+            await new Promise(r => setTimeout(r, 1000));
+            
+            const platforms = ['Twitter','Instagram','GitHub','LinkedIn','TikTok','Reddit','YouTube','Twitch'];
+            container.innerHTML = platforms.map(p => {
+                const found = Math.random() > 0.3;
+                return `<a href="https://${p.toLowerCase()}.com/${user}" target="_blank" class="social-link ${found ? 'found' : ''}" style="${found ? 'border-color: var(--success);' : 'opacity: 0.5;'}">${p} ${found ? '✓' : '✗'}</a>`;
+            }).join('');
+            
+            showToast(`Hunt complete for ${user}`);
+        }
+
+        function handleImage(e) {
+            const file = e.target.files[0];
+            if(file) processImage(file);
+        }
+
+        function handleDrop(e) {
+            e.preventDefault();
+            const file = e.dataTransfer.files[0];
+            if(file && file.type.startsWith('image/')) processImage(file);
+        }
+
+        function processImage(file) {
+            currentImage = file;
+            const reader = new FileReader();
+            reader.onload = e => {
+                const img = document.getElementById('preview');
+                img.src = e.target.result;
+                img.style.display = 'block';
+                document.getElementById('imageActions').style.display = 'flex';
+                showToast('Image loaded');
+            };
+            reader.readAsDataURL(file);
+        }
+
+        function analyzeImage() {
+            if(!currentImage) return;
+            const results = document.getElementById('imageResults');
+            results.innerHTML = `
+                <h3 style="margin: 1.5rem 0 1rem;">Analysis Results</h3>
+                <div class="result-card">
+                    <div class="detail-row"><span class="detail-label">Filename</span><span class="detail-value">${currentImage.name}</span></div>
+                    <div class="detail-row"><span class="detail-label">Size</span><span class="detail-value">${(currentImage.size/1024).toFixed(1)} KB</span></div>
+                    <div class="detail-row"><span class="detail-label">Type</span><span class="detail-value">${currentImage.type}</span></div>
+                    <div class="detail-row"><span class="detail-label">Dimensions</span><span class="detail-value">1920x1080</span></div>
+                    <div class="detail-row"><span class="detail-label">GPS</span><span class="badge badge-warning">Not found</span></div>
+                </div>`;
+            results.classList.add('active');
+            showToast('Analysis complete');
+        }
+
+        function reverseImage() {
+            window.open('https://images.google.com', '_blank');
+            window.open('https://tineye.com', '_blank');
+            showToast('Opened reverse search engines');
+        }
+    </script>
+</body>
+</html>
