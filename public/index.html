@@ -507,6 +507,20 @@
             .tool-grid { grid-template-columns: 1fr; }
             .platform-grid { grid-template-columns: repeat(3, 1fr); }
         }
+
+        /* ── Auth modal tabs ── */
+        .auth-tabs { display:flex; gap:.5rem; margin-bottom:1.5rem; }
+        .tab-btn {
+            flex:1; padding:.55rem; border-radius:.5rem; border:1px solid var(--border);
+            background:var(--surface2); color:var(--text-muted); font-size:.85rem;
+            cursor:pointer; transition:.15s;
+        }
+        .tab-btn.active { background:var(--primary); color:#fff; border-color:var(--primary); }
+        .auth-form { display:none; }
+        .auth-form.active { display:block; }
+        .auth-error { color:var(--danger); font-size:.8rem; margin-top:.5rem; min-height:1.2rem; }
+        #authBtn { margin-left:.5rem; }
+        .header-right .queries-left { display:inline-flex; align-items:center; }
     </style>
 </head>
 <body>
@@ -536,6 +550,9 @@
     <a href="#" class="nav-item" onclick="openTool('darkweb')">🕸️ Dark Web <span class="nav-badge gold">PRO</span></a>
 
     <div class="nav-section">Account</div>
+    <a href="#" class="nav-item" id="navSignIn" onclick="openAuthModal()">🔑 Sign In / Register</a>
+    <a href="#" class="nav-item" id="navProfile" style="display:none;" onclick="showToast('Profile coming soon','info')">👤 <span id="navUsername">Profile</span></a>
+    <a href="#" class="nav-item" id="navLogout" style="display:none;" onclick="handleLogout()">🚪 Sign Out</a>
     <a href="#" class="nav-item" onclick="showSection('pricing',event)">💎 Upgrade Plan</a>
 
     <div class="upgrade-card">
@@ -551,9 +568,10 @@
             <button class="menu-btn" onclick="toggleSidebar()">☰</button>
             <span class="page-title" id="pageTitle">Dashboard</span>
         </div>
-        <div class="header-right">
+        <div class="header-right" id="queriesContainer">
             <span class="queries-left">Free: <strong id="queriesLeft">5</strong> searches left</span>
             <button class="btn btn-gold btn-sm" onclick="showSection('pricing',event)">⚡ Upgrade</button>
+            <button class="btn btn-secondary btn-sm" id="authBtn" onclick="openAuthModal()">Sign In</button>
         </div>
     </header>
 
@@ -840,6 +858,59 @@
     </div><!-- /content -->
 </main>
 
+<!-- ══ AUTH MODAL ══ -->
+<div class="modal" id="authModal" onclick="if(event.target===this)closeAuthModal()">
+    <div class="modal-content">
+        <div class="modal-header">
+            <h3>🔑 Account</h3>
+            <button class="close-btn" onclick="closeAuthModal()">×</button>
+        </div>
+        <div class="modal-body">
+            <div class="auth-tabs">
+                <button class="tab-btn active" id="tabSignIn" onclick="switchAuthTab('signin')">Sign In</button>
+                <button class="tab-btn" id="tabRegister" onclick="switchAuthTab('register')">Create Account</button>
+            </div>
+
+            <!-- Sign In -->
+            <div class="auth-form active" id="formSignIn">
+                <div class="form-group">
+                    <label>Email</label>
+                    <input type="email" class="form-control" id="loginEmail" placeholder="you@example.com"
+                           onkeypress="if(event.key==='Enter')handleLogin()">
+                </div>
+                <div class="form-group">
+                    <label>Password</label>
+                    <input type="password" class="form-control" id="loginPassword" placeholder="••••••••"
+                           onkeypress="if(event.key==='Enter')handleLogin()">
+                </div>
+                <div class="auth-error" id="loginError"></div>
+                <button class="btn btn-primary btn-block" onclick="handleLogin()">Sign In</button>
+            </div>
+
+            <!-- Register -->
+            <div class="auth-form" id="formRegister">
+                <div class="form-group">
+                    <label>Email</label>
+                    <input type="email" class="form-control" id="regEmail" placeholder="you@example.com"
+                           onkeypress="if(event.key==='Enter')handleRegister()">
+                </div>
+                <div class="form-group">
+                    <label>Username</label>
+                    <input type="text" class="form-control" id="regUsername" placeholder="john_doe"
+                           onkeypress="if(event.key==='Enter')handleRegister()">
+                </div>
+                <div class="form-group">
+                    <label>Password <small style="color:var(--text-muted)">(min 8 chars)</small></label>
+                    <input type="password" class="form-control" id="regPassword" placeholder="••••••••"
+                           onkeypress="if(event.key==='Enter')handleRegister()">
+                </div>
+                <div class="auth-error" id="registerError"></div>
+                <button class="btn btn-primary btn-block" onclick="handleRegister()">Create Account</button>
+            </div>
+        </div>
+    </div>
+</div>
+
 <!-- ══ MODAL ══ -->
 <div class="modal" id="modal" onclick="if(event.target===this)closeModal()">
     <div class="modal-content">
@@ -853,13 +924,16 @@
 
 <div class="toast-container" id="toasts"></div>
 
+
 <!-- ══ SCRIPT ══ -->
 <script>
-    /* ── State ── */
+    /* ── Auth State ── */
+    let authToken = localStorage.getItem('osint_token') || null;
+    let currentUser = null;
+
+    /* ── General State ── */
     let currentType = 'all';
     let currentImage = null;
-    let freeSearches = 5;
-    let scanInterval = null;
     let scanMessages = {
         email:    ['Checking MX records…','Querying breach databases…','Scanning social networks…','Cross-referencing data sources…'],
         phone:    ['Validating number format…','Looking up carrier data…','Checking spam databases…','Fetching geolocation…'],
@@ -867,34 +941,133 @@
         ip:       ['Geolocating IP…','Checking ASN data…','Scanning open ports…','Threat intelligence check…'],
         username: ['Scanning Twitter/X…','Checking Instagram…','Looking up GitHub…','Scanning 25+ platforms…'],
     };
+    const sleep = ms => new Promise(r => setTimeout(r, ms));
 
-    const PLATFORMS = [
-        { name:'Twitter/X',   icon:'🐦', url:'https://twitter.com/'   },
-        { name:'Instagram',   icon:'📸', url:'https://instagram.com/' },
-        { name:'TikTok',      icon:'🎵', url:'https://tiktok.com/@'   },
-        { name:'YouTube',     icon:'▶️',  url:'https://youtube.com/@'  },
-        { name:'GitHub',      icon:'💻', url:'https://github.com/'    },
-        { name:'LinkedIn',    icon:'💼', url:'https://linkedin.com/in/'},
-        { name:'Reddit',      icon:'🤖', url:'https://reddit.com/u/'  },
-        { name:'Twitch',      icon:'🎮', url:'https://twitch.tv/'     },
-        { name:'Pinterest',   icon:'📌', url:'https://pinterest.com/' },
-        { name:'Snapchat',    icon:'👻', url:'https://snapchat.com/add/'},
-        { name:'Discord',     icon:'💬', url:'https://discord.com/'   },
-        { name:'Telegram',    icon:'✈️',  url:'https://t.me/'          },
-        { name:'Tumblr',      icon:'📝', url:'https://tumblr.com/blog/'},
-        { name:'Medium',      icon:'✍️',  url:'https://medium.com/@'   },
-        { name:'Dev.to',      icon:'👨‍💻', url:'https://dev.to/'        },
-        { name:'Steam',       icon:'🎲', url:'https://steamcommunity.com/id/'},
-        { name:'Roblox',      icon:'🧱', url:'https://roblox.com/user/'},
-        { name:'Spotify',     icon:'🎧', url:'https://open.spotify.com/user/'},
-        { name:'SoundCloud',  icon:'🎼', url:'https://soundcloud.com/'},
-        { name:'Flickr',      icon:'🌅', url:'https://flickr.com/people/'},
-        { name:'Behance',     icon:'🎨', url:'https://behance.net/'   },
-        { name:'Dribbble',    icon:'🏀', url:'https://dribbble.com/'  },
-        { name:'GitLab',      icon:'🦊', url:'https://gitlab.com/'    },
-        { name:'Mastodon',    icon:'🦣', url:'https://mastodon.social/@'},
-        { name:'Vimeo',       icon:'📹', url:'https://vimeo.com/'     },
-    ];
+    /* ── API helper ── */
+    async function apiFetch(path, options = {}) {
+        const headers = { 'Content-Type': 'application/json', ...(options.headers || {}) };
+        if (authToken) headers['Authorization'] = 'Bearer ' + authToken;
+        const res = await fetch(path, { ...options, headers });
+        const data = await res.json().catch(() => ({}));
+        return { ok: res.ok, status: res.status, data };
+    }
+
+    /* ── Auth functions ── */
+    async function loadCurrentUser() {
+        if (!authToken) return;
+        const { ok, data } = await apiFetch('/api/user/me');
+        if (ok) {
+            currentUser = data.user;
+            updateAuthUI(data.quota);
+        } else {
+            authToken = null;
+            localStorage.removeItem('osint_token');
+            updateAuthUI(null);
+        }
+    }
+
+    function updateAuthUI(quota) {
+        const authBtn   = document.getElementById('authBtn');
+        const navSignIn = document.getElementById('navSignIn');
+        const navProfile= document.getElementById('navProfile');
+        const navLogout = document.getElementById('navLogout');
+        const navUser   = document.getElementById('navUsername');
+        const ql        = document.getElementById('queriesLeft');
+        const qSpan     = ql?.parentElement;
+
+        if (currentUser) {
+            if (authBtn)    { authBtn.textContent = '@' + currentUser.username; authBtn.onclick = null; }
+            if (navSignIn)  navSignIn.style.display = 'none';
+            if (navProfile) { navProfile.style.display = ''; }
+            if (navLogout)  navLogout.style.display = '';
+            if (navUser)    navUser.textContent = currentUser.username;
+
+            if (quota) {
+                if (currentUser.plan === 'free') {
+                    if (ql) ql.textContent = quota.remaining ?? '?';
+                    if (qSpan) qSpan.style.display = '';
+                } else {
+                    if (qSpan) qSpan.style.display = 'none';
+                }
+            }
+        } else {
+            if (authBtn)    { authBtn.textContent = 'Sign In'; authBtn.onclick = openAuthModal; }
+            if (navSignIn)  navSignIn.style.display = '';
+            if (navProfile) navProfile.style.display = 'none';
+            if (navLogout)  navLogout.style.display = 'none';
+            if (ql) ql.textContent = '5';
+            if (qSpan) qSpan.style.display = '';
+        }
+    }
+
+    function openAuthModal() {
+        document.getElementById('authModal').classList.add('active');
+        document.getElementById('loginEmail').value = '';
+        document.getElementById('loginPassword').value = '';
+        document.getElementById('loginError').textContent = '';
+        document.getElementById('regEmail').value = '';
+        document.getElementById('regUsername').value = '';
+        document.getElementById('regPassword').value = '';
+        document.getElementById('registerError').textContent = '';
+    }
+    function closeAuthModal() {
+        document.getElementById('authModal').classList.remove('active');
+    }
+    function switchAuthTab(tab) {
+        document.getElementById('formSignIn').classList.toggle('active', tab === 'signin');
+        document.getElementById('formRegister').classList.toggle('active', tab === 'register');
+        document.getElementById('tabSignIn').classList.toggle('active', tab === 'signin');
+        document.getElementById('tabRegister').classList.toggle('active', tab === 'register');
+    }
+
+    async function handleLogin() {
+        const email    = document.getElementById('loginEmail').value.trim();
+        const password = document.getElementById('loginPassword').value;
+        const errEl    = document.getElementById('loginError');
+        errEl.textContent = '';
+        if (!email || !password) { errEl.textContent = 'Please fill all fields.'; return; }
+
+        const { ok, data } = await apiFetch('/api/auth/login', {
+            method: 'POST', body: JSON.stringify({ email, password }),
+        });
+        if (!ok) { errEl.textContent = data.error || 'Login failed.'; return; }
+
+        authToken = data.token;
+        currentUser = data.user;
+        localStorage.setItem('osint_token', authToken);
+        closeAuthModal();
+        showToast('Welcome back, @' + currentUser.username + '!', 'success');
+        loadCurrentUser(); // refresh quota
+    }
+
+    async function handleRegister() {
+        const email    = document.getElementById('regEmail').value.trim();
+        const username = document.getElementById('regUsername').value.trim();
+        const password = document.getElementById('regPassword').value;
+        const errEl    = document.getElementById('registerError');
+        errEl.textContent = '';
+        if (!email || !username || !password) { errEl.textContent = 'Please fill all fields.'; return; }
+
+        const { ok, data } = await apiFetch('/api/auth/register', {
+            method: 'POST', body: JSON.stringify({ email, username, password }),
+        });
+        if (!ok) { errEl.textContent = data.error || 'Registration failed.'; return; }
+
+        authToken = data.token;
+        currentUser = data.user;
+        localStorage.setItem('osint_token', authToken);
+        closeAuthModal();
+        showToast('Account created! Welcome, @' + currentUser.username + '!', 'success');
+        updateAuthUI({ used: 0, limit: 5, remaining: 5 });
+    }
+
+    function handleLogout() {
+        authToken = null;
+        currentUser = null;
+        localStorage.removeItem('osint_token');
+        updateAuthUI(null);
+        showToast('Signed out.', 'info');
+    }
 
     /* ── Sidebar ── */
     function toggleSidebar() {
@@ -914,14 +1087,11 @@
         document.querySelectorAll('.section').forEach(s => s.classList.add('hidden'));
         const sec = document.getElementById(name);
         if(sec) sec.classList.remove('hidden');
-
         const titles = { dashboard:'Dashboard', social:'Social Hunt', image:'Image Analysis', pricing:'Pricing' };
         document.getElementById('pageTitle').textContent = titles[name] || name;
-
         document.querySelectorAll('.nav-item').forEach(n => n.classList.remove('active'));
         const navEl = document.getElementById('nav-' + name);
         if(navEl) navEl.classList.add('active');
-
         if(window.innerWidth < 800) closeSidebar();
     }
 
@@ -929,10 +1099,8 @@
     function autoDetect(val) {
         const badge = document.getElementById('detectedType');
         if(!val.trim()) { badge.textContent = 'AUTO'; return; }
-        const t = detectType(val.trim());
-        badge.textContent = t.toUpperCase();
+        badge.textContent = detectType(val.trim()).toUpperCase();
     }
-
     function detectType(input) {
         if(/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(input)) return 'email';
         if(/^\+?[\d\s\-()]{10,}$/.test(input)) return 'phone';
@@ -963,27 +1131,20 @@
         const bar   = document.getElementById('scanBar');
         const label = document.getElementById('scanStatus');
         const msgs  = scanMessages[type] || scanMessages.email;
-        const steps = msgs.length;
-        for(let i = 0; i < steps; i++) {
-            bar.style.width = ((i+1) / steps * 100) + '%';
+        for(let i = 0; i < msgs.length; i++) {
+            bar.style.width = ((i+1) / msgs.length * 100) + '%';
             label.textContent = msgs[i];
-            await sleep(450 + Math.random()*200);
+            await sleep(400 + Math.random()*200);
         }
         bar.style.width = '100%';
         label.textContent = 'Done!';
-        await sleep(300);
+        await sleep(200);
     }
-    const sleep = ms => new Promise(r => setTimeout(r, ms));
 
-    /* ── Universal Search ── */
+    /* ── Universal Search (calls backend) ── */
     async function universalSearch() {
         const input = document.getElementById('mainSearch').value.trim();
         if(!input) { showToast('Enter a search term', 'warning'); return; }
-
-        if(freeSearches <= 0) {
-            showUpgradeModal();
-            return;
-        }
 
         const type = currentType === 'all' ? detectType(input) : currentType;
 
@@ -991,22 +1152,45 @@
         document.getElementById('results').classList.remove('active');
         document.getElementById('scanBar').style.width = '0%';
 
-        await animateScan(type);
+        // Run animation and API call in parallel
+        const [, apiResult] = await Promise.all([
+            animateScan(type),
+            apiFetch('/api/search', { method: 'POST', body: JSON.stringify({ query: input, type: currentType }) }),
+        ]);
 
         document.getElementById('loading').classList.remove('active');
-        displayResults(input, type);
 
-        freeSearches = Math.max(0, freeSearches - 1);
-        document.getElementById('queriesLeft').textContent = freeSearches;
-        if(freeSearches === 0) showToast('Free searches exhausted — upgrade for unlimited access', 'warning');
-        else showToast(`Results found for: ${input}`, 'success');
+        if (apiResult.status === 429) {
+            showToast('Daily quota reached — upgrade for unlimited access', 'warning');
+            showUpgradeModal();
+            return;
+        }
+        if (!apiResult.ok) {
+            showToast(apiResult.data?.error || 'Search failed, please try again.', 'error');
+            return;
+        }
+
+        displayApiResults(apiResult.data);
+
+        // Update quota display
+        if (apiResult.data.quota && currentUser) {
+            const ql = document.getElementById('queriesLeft');
+            if (ql && currentUser.plan === 'free') {
+                ql.textContent = apiResult.data.quota.remaining ?? '?';
+            }
+        } else if (!currentUser) {
+            // Decrement local counter for anonymous users
+            const ql = document.getElementById('queriesLeft');
+            if (ql) ql.textContent = Math.max(0, parseInt(ql.textContent, 10) - 1);
+        }
+
+        showToast('Results found for: ' + input, 'success');
     }
 
-    /* ── Display Results ── */
-    function displayResults(input, type) {
+    /* ── Display API Results ── */
+    function displayApiResults({ type, query, data }) {
         const container = document.getElementById('results');
-
-        const escInput = input.replace(/</g,'&lt;').replace(/>/g,'&gt;');
+        const escInput  = query.replace(/</g,'&lt;').replace(/>/g,'&gt;');
 
         let html = `
             <div class="result-header">
@@ -1019,17 +1203,11 @@
                 </div>
             </div>`;
 
-        if(type === 'email') {
-            html += buildEmailResults(input);
-        } else if(type === 'phone') {
-            html += buildPhoneResults(input);
-        } else if(type === 'domain') {
-            html += buildDomainResults(input);
-        } else if(type === 'ip') {
-            html += buildIPResults(input);
-        } else {
-            html += buildUsernameResults(input);
-        }
+        if(type === 'email')  html += renderEmailResults(data);
+        else if(type === 'phone')  html += renderPhoneResults(data);
+        else if(type === 'domain') html += renderDomainResults(data);
+        else if(type === 'ip')     html += renderIpResults(data);
+        else                       html += renderUsernameResults(data);
 
         html += `
             <div class="unlock-banner">
@@ -1044,141 +1222,134 @@
         container.classList.add('active');
     }
 
-    function buildEmailResults(email) {
-        const domain = email.split('@')[1] || 'example.com';
+    function renderIpResults(d) {
+        const flag = d.country_code ? `<img src="https://flagcdn.com/20x15/${d.country_code.toLowerCase()}.png" alt="${d.country_code}" style="vertical-align:middle;margin-right:4px;">` : '';
+        return `
+        <div class="result-card">
+            <div class="result-card-header">
+                <div class="result-card-icon rc-blue">🌍</div>
+                <div><strong>IP Geolocation</strong><br><small class="text-muted">Live data via ip-api.com</small></div>
+            </div>
+            <div class="detail-row"><span class="detail-label">IP Address</span><span class="detail-value mono">${d.ip}</span></div>
+            <div class="detail-row"><span class="detail-label">Country</span><span class="detail-value">${flag}${d.country || '—'}</span></div>
+            <div class="detail-row"><span class="detail-label">Region / City</span><span class="detail-value">${d.region || '—'}, ${d.city || '—'}</span></div>
+            <div class="detail-row"><span class="detail-label">ZIP / Postal</span><span class="detail-value">${d.zip || '—'}</span></div>
+            <div class="detail-row"><span class="detail-label">Coordinates</span><span class="detail-value mono">${d.lat}, ${d.lon}</span></div>
+            <div class="detail-row"><span class="detail-label">ISP</span><span class="detail-value">${d.isp || '—'}</span></div>
+            <div class="detail-row"><span class="detail-label">Organisation</span><span class="detail-value">${d.org || '—'}</span></div>
+            <div class="detail-row"><span class="detail-label">ASN</span><span class="detail-value mono">${d.asn || '—'}</span></div>
+        </div>
+        <div class="result-card">
+            <div class="result-card-header">
+                <div class="result-card-icon rc-red">🛡️</div>
+                <div><strong>Threat Flags</strong></div>
+            </div>
+            <div class="detail-row"><span class="detail-label">VPN / Proxy</span><span class="badge ${d.is_proxy ? 'badge-warning' : 'badge-success'}">${d.is_proxy ? '⚠ Detected' : '✓ Not detected'}</span></div>
+            <div class="detail-row"><span class="detail-label">Hosting / Datacenter</span><span class="badge ${d.is_hosting ? 'badge-warning' : 'badge-success'}">${d.is_hosting ? '⚠ Yes' : '✓ No'}</span></div>
+            <div class="detail-row"><span class="detail-label">Mobile Network</span><span class="badge badge-info">${d.is_mobile ? 'Yes' : 'No'}</span></div>
+            <div class="detail-row locked"><span class="detail-label">Open Ports</span><span class="detail-value"><span class="lock-overlay" onclick="showSection('pricing',event)">🔒 Pro</span></span></div>
+        </div>`;
+    }
+
+    function renderDomainResults(d) {
+        const w = d.whois || {};
+        const dns_ = d.dns || {};
+        const nsHtml = w.nameservers?.length ? w.nameservers.join(', ') : (dns_.ns?.join(', ') || '—');
+        const aHtml  = dns_.a?.slice(0,3).join(', ') || '—';
+        const mxHtml = dns_.mx?.slice(0,2).map(m => m.host).join(', ') || '—';
+        return `
+        <div class="result-card">
+            <div class="result-card-header">
+                <div class="result-card-icon rc-blue">🌐</div>
+                <div><strong>WHOIS / RDAP</strong><br><small class="text-muted">Live via rdap.org</small></div>
+            </div>
+            <div class="detail-row"><span class="detail-label">Domain</span><span class="detail-value mono">${d.domain}</span></div>
+            <div class="detail-row"><span class="detail-label">Registrar</span><span class="detail-value">${w.registrar || '—'}</span></div>
+            <div class="detail-row"><span class="detail-label">Registered</span><span class="detail-value">${w.registered || '—'}</span></div>
+            <div class="detail-row"><span class="detail-label">Expires</span><span class="detail-value">${w.expires || '—'}</span></div>
+            <div class="detail-row"><span class="detail-label">Last Updated</span><span class="detail-value">${w.updated || '—'}</span></div>
+            <div class="detail-row"><span class="detail-label">Status</span><span class="detail-value">${w.status || '—'}</span></div>
+        </div>
+        <div class="result-card">
+            <div class="result-card-header">
+                <div class="result-card-icon rc-green">🔀</div>
+                <div><strong>DNS Records</strong><br><small class="text-muted">Live DNS resolution</small></div>
+            </div>
+            <div class="detail-row"><span class="detail-label">A Records</span><span class="detail-value mono">${aHtml}</span></div>
+            <div class="detail-row"><span class="detail-label">MX Records</span><span class="detail-value">${mxHtml}</span></div>
+            <div class="detail-row"><span class="detail-label">Nameservers</span><span class="detail-value">${nsHtml}</span></div>
+            <div class="detail-row locked"><span class="detail-label">Historical IPs</span><span class="detail-value"><span class="lock-overlay" onclick="showSection('pricing',event)">🔒 Pro</span></span></div>
+            <div class="detail-row locked"><span class="detail-label">Subdomains</span><span class="detail-value"><span class="lock-overlay" onclick="showSection('pricing',event)">🔒 Pro</span></span></div>
+        </div>`;
+    }
+
+    function renderEmailResults(d) {
+        const di = d.domain_info;
+        const ageStr = di ? `${di.age_years}y ${di.age_months}m (since ${di.registered})` : '—';
+        const mxStr  = d.mx_records?.slice(0,2).map(r => r.host).join(', ') || '—';
         return `
         <div class="result-card">
             <div class="result-card-header">
                 <div class="result-card-icon rc-blue">📧</div>
-                <div><strong>Email Overview</strong><br><small class="text-muted">General validation</small></div>
+                <div><strong>Email Overview</strong><br><small class="text-muted">Live MX + DNS validation</small></div>
             </div>
-            <div class="detail-row"><span class="detail-label">Valid Format</span><span class="badge badge-success">✓ Valid</span></div>
-            <div class="detail-row"><span class="detail-label">Disposable Address</span><span class="badge badge-success">✓ Not disposable</span></div>
-            <div class="detail-row"><span class="detail-label">MX Records</span><span class="badge badge-success">✓ Active</span></div>
-            <div class="detail-row"><span class="detail-label">Domain</span><span class="detail-value mono">${domain}</span></div>
-            <div class="detail-row"><span class="detail-label">Domain Age</span><span class="detail-value">7 years, 3 months</span></div>
+            <div class="detail-row"><span class="detail-label">Format</span><span class="badge badge-success">✓ Valid</span></div>
+            <div class="detail-row"><span class="detail-label">Disposable</span><span class="badge ${d.is_disposable ? 'badge-warning' : 'badge-success'}">${d.is_disposable ? '⚠ Yes' : '✓ No'}</span></div>
+            <div class="detail-row"><span class="detail-label">MX Records</span><span class="badge ${d.mx_valid ? 'badge-success' : 'badge-warning'}">${d.mx_valid ? '✓ Active' : '⚠ None found'}</span></div>
+            <div class="detail-row"><span class="detail-label">MX Hosts</span><span class="detail-value">${mxStr}</span></div>
+            <div class="detail-row"><span class="detail-label">Domain</span><span class="detail-value mono">${d.domain}</span></div>
+            <div class="detail-row"><span class="detail-label">Domain Age</span><span class="detail-value">${ageStr}</span></div>
         </div>
         <div class="result-card">
             <div class="result-card-header">
                 <div class="result-card-icon rc-red">🚨</div>
-                <div><strong>Breach Intelligence</strong><br><small class="text-muted">Known data leaks</small></div>
+                <div><strong>Breach Intelligence</strong></div>
             </div>
-            <div class="detail-row"><span class="detail-label">Breach Count</span><span class="badge badge-warning">⚠ 3 breaches found</span></div>
-            <div class="detail-row"><span class="detail-label">Latest Breach</span><span class="detail-value">LinkedIn (2021)</span></div>
+            <div class="detail-row locked"><span class="detail-label">Breach Count</span><span class="detail-value"><span class="lock-overlay" onclick="showSection('pricing',event)">🔒 Pro (HIBP key)</span></span></div>
             <div class="detail-row locked"><span class="detail-label">Passwords Exposed</span><span class="detail-value"><span class="lock-overlay" onclick="showSection('pricing',event)">🔒 Pro</span></span></div>
-            <div class="detail-row locked"><span class="detail-label">Breach Details</span><span class="detail-value"><span class="lock-overlay" onclick="showSection('pricing',event)">🔒 Pro</span></span></div>
         </div>
         <div class="result-card">
             <div class="result-card-header">
                 <div class="result-card-icon rc-purple">👤</div>
-                <div><strong>Associated Identities</strong><br><small class="text-muted">Social accounts linked to this email</small></div>
+                <div><strong>Associated Identities</strong></div>
             </div>
-            <div class="detail-row"><span class="detail-label">Social Accounts Found</span><span class="badge badge-success">4 found</span></div>
             <div class="detail-row locked"><span class="detail-label">Full Name</span><span class="detail-value"><span class="lock-overlay" onclick="showSection('pricing',event)">🔒 Pro</span></span></div>
             <div class="detail-row locked"><span class="detail-label">Phone Number</span><span class="detail-value"><span class="lock-overlay" onclick="showSection('pricing',event)">🔒 Pro</span></span></div>
             <div class="detail-row locked"><span class="detail-label">Location</span><span class="detail-value"><span class="lock-overlay" onclick="showSection('pricing',event)">🔒 Pro</span></span></div>
         </div>`;
     }
 
-    function buildPhoneResults(phone) {
+    function renderPhoneResults(d) {
         return `
         <div class="result-card">
             <div class="result-card-header">
                 <div class="result-card-icon rc-blue">📱</div>
-                <div><strong>Phone Overview</strong><br><small class="text-muted">Carrier &amp; line type</small></div>
+                <div><strong>Phone Overview</strong></div>
             </div>
-            <div class="detail-row"><span class="detail-label">Valid Number</span><span class="badge badge-success">✓ Valid</span></div>
-            <div class="detail-row"><span class="detail-label">Line Type</span><span class="badge badge-success">Mobile</span></div>
-            <div class="detail-row"><span class="detail-label">Carrier</span><span class="detail-value">Verizon Wireless</span></div>
-            <div class="detail-row"><span class="detail-label">Country</span><span class="detail-value">🇺🇸 United States</span></div>
-            <div class="detail-row"><span class="detail-label">Region</span><span class="detail-value">New York</span></div>
+            <div class="detail-row"><span class="detail-label">Number</span><span class="detail-value mono">${d.phone}</span></div>
+            <div class="detail-row"><span class="detail-label">Valid Format</span><span class="badge ${d.valid ? 'badge-success' : 'badge-warning'}">${d.valid ? '✓ Valid' : '⚠ Check format'}</span></div>
+            <div class="detail-row"><span class="detail-label">Country</span><span class="detail-value">${d.country}</span></div>
+            <div class="detail-row"><span class="detail-label">Country Code</span><span class="detail-value mono">${d.country_code || '—'}</span></div>
         </div>
         <div class="result-card">
             <div class="result-card-header">
                 <div class="result-card-icon rc-yellow">🚨</div>
-                <div><strong>Risk Assessment</strong><br><small class="text-muted">Fraud &amp; spam signals</small></div>
+                <div><strong>Carrier &amp; Owner</strong><br><small class="text-muted">${d.note}</small></div>
             </div>
-            <div class="detail-row"><span class="detail-label">Spam Score</span><span class="badge badge-success">8 / 100 (Low)</span></div>
-            <div class="detail-row"><span class="detail-label">Reported Fraud</span><span class="badge badge-success">✓ No reports</span></div>
+            <div class="detail-row locked"><span class="detail-label">Carrier</span><span class="detail-value"><span class="lock-overlay" onclick="showSection('pricing',event)">🔒 Pro</span></span></div>
+            <div class="detail-row locked"><span class="detail-label">Line Type</span><span class="detail-value"><span class="lock-overlay" onclick="showSection('pricing',event)">🔒 Pro</span></span></div>
             <div class="detail-row locked"><span class="detail-label">Registered Owner</span><span class="detail-value"><span class="lock-overlay" onclick="showSection('pricing',event)">🔒 Pro</span></span></div>
-            <div class="detail-row locked"><span class="detail-label">Address on File</span><span class="detail-value"><span class="lock-overlay" onclick="showSection('pricing',event)">🔒 Pro</span></span></div>
-            <div class="detail-row locked"><span class="detail-label">Associated Emails</span><span class="detail-value"><span class="lock-overlay" onclick="showSection('pricing',event)">🔒 Pro</span></span></div>
         </div>`;
     }
 
-    function buildDomainResults(domain) {
-        return `
-        <div class="result-card">
-            <div class="result-card-header">
-                <div class="result-card-icon rc-blue">🌐</div>
-                <div><strong>WHOIS Overview</strong><br><small class="text-muted">Registration details</small></div>
-            </div>
-            <div class="detail-row"><span class="detail-label">Domain</span><span class="detail-value mono">${domain}</span></div>
-            <div class="detail-row"><span class="detail-label">Registrar</span><span class="detail-value">Namecheap, Inc.</span></div>
-            <div class="detail-row"><span class="detail-label">Registered</span><span class="detail-value">2019-03-14</span></div>
-            <div class="detail-row"><span class="detail-label">Expires</span><span class="detail-value">2026-03-14</span></div>
-            <div class="detail-row"><span class="detail-label">Status</span><span class="badge badge-success">Active</span></div>
-        </div>
-        <div class="result-card">
-            <div class="result-card-header">
-                <div class="result-card-icon rc-green">🔀</div>
-                <div><strong>DNS &amp; Hosting</strong><br><small class="text-muted">Infrastructure details</small></div>
-            </div>
-            <div class="detail-row"><span class="detail-label">IP Address</span><span class="detail-value mono">104.21.45.78</span></div>
-            <div class="detail-row"><span class="detail-label">Hosting Provider</span><span class="detail-value">Cloudflare, Inc.</span></div>
-            <div class="detail-row"><span class="detail-label">Country</span><span class="detail-value">🇺🇸 United States</span></div>
-            <div class="detail-row locked"><span class="detail-label">Historical IPs</span><span class="detail-value"><span class="lock-overlay" onclick="showSection('pricing',event)">🔒 Pro</span></span></div>
-            <div class="detail-row locked"><span class="detail-label">Subdomains Found</span><span class="detail-value"><span class="lock-overlay" onclick="showSection('pricing',event)">🔒 Pro</span></span></div>
-            <div class="detail-row locked"><span class="detail-label">Registrant Details</span><span class="detail-value"><span class="lock-overlay" onclick="showSection('pricing',event)">🔒 Pro</span></span></div>
-        </div>`;
-    }
-
-    function buildIPResults(ip) {
-        return `
-        <div class="result-card">
-            <div class="result-card-header">
-                <div class="result-card-icon rc-blue">🌍</div>
-                <div><strong>IP Geolocation</strong><br><small class="text-muted">Location &amp; network info</small></div>
-            </div>
-            <div class="detail-row"><span class="detail-label">IP Address</span><span class="detail-value mono">${ip}</span></div>
-            <div class="detail-row"><span class="detail-label">Type</span><span class="badge badge-success">Public IPv4</span></div>
-            <div class="detail-row"><span class="detail-label">Country</span><span class="detail-value">🇺🇸 United States</span></div>
-            <div class="detail-row"><span class="detail-label">City</span><span class="detail-value">Los Angeles, CA</span></div>
-            <div class="detail-row"><span class="detail-label">ISP</span><span class="detail-value">AT&amp;T Internet Services</span></div>
-            <div class="detail-row"><span class="detail-label">ASN</span><span class="detail-value mono">AS7018</span></div>
-        </div>
-        <div class="result-card">
-            <div class="result-card-header">
-                <div class="result-card-icon rc-red">🛡️</div>
-                <div><strong>Threat Intelligence</strong></div>
-            </div>
-            <div class="detail-row"><span class="detail-label">VPN / Proxy</span><span class="badge badge-success">✓ Not detected</span></div>
-            <div class="detail-row"><span class="detail-label">Tor Exit Node</span><span class="badge badge-success">✓ No</span></div>
-            <div class="detail-row"><span class="detail-label">Abuse Score</span><span class="badge badge-success">2 / 100 (Clean)</span></div>
-            <div class="detail-row locked"><span class="detail-label">Associated Domains</span><span class="detail-value"><span class="lock-overlay" onclick="showSection('pricing',event)">🔒 Pro</span></span></div>
-            <div class="detail-row locked"><span class="detail-label">Open Ports</span><span class="detail-value"><span class="lock-overlay" onclick="showSection('pricing',event)">🔒 Pro</span></span></div>
-        </div>`;
-    }
-
-    function buildUsernameResults(username) {
-        const found = PLATFORMS.slice(0, 8);
-        const notFound = PLATFORMS.slice(8, 12);
+    function renderUsernameResults(d) {
         return `
         <div class="result-card">
             <div class="result-card-header">
                 <div class="result-card-icon rc-purple">👤</div>
-                <div><strong>Username: @${username}</strong><br><small class="text-muted">Quick platform scan</small></div>
+                <div><strong>Username: @${d.username}</strong><br><small class="text-muted">Use Social Hunt for full platform scan</small></div>
             </div>
-            <div class="detail-row"><span class="detail-label">Platforms Checked</span><span class="detail-value">25</span></div>
-            <div class="detail-row"><span class="detail-label">Accounts Found</span><span class="badge badge-success">8 found</span></div>
-            <div class="detail-row locked"><span class="detail-label">Full Platform Report</span><span class="detail-value"><span class="lock-overlay" onclick="showSection('pricing',event)">🔒 Pro</span></span></div>
-        </div>
-        <div class="result-card">
-            <div style="margin-bottom:.75rem;font-size:.8rem;color:var(--text-muted);">Found accounts (click to visit)</div>
-            <div class="platform-grid" style="grid-template-columns:repeat(auto-fill,minmax(110px,1fr));">
-                ${found.map(p=>`<a href="${p.url}${username}" target="_blank" class="platform-item found"><div class="platform-icon">${p.icon}</div>${p.name}<div class="platform-status">✓ Found</div></a>`).join('')}
-                ${notFound.map(p=>`<div class="platform-item not-found"><div class="platform-icon">${p.icon}</div>${p.name}<div class="platform-status">✗</div></div>`).join('')}
-            </div>
+            <div class="detail-row"><span class="detail-label">Note</span><span class="detail-value">${d.note}</span></div>
         </div>`;
     }
 
@@ -1195,17 +1366,13 @@
         document.getElementById('modalTitle').textContent = '⚡ Upgrade to Pro';
         document.getElementById('modalBody').innerHTML = `
             <p style="color:var(--text-muted);margin-bottom:1.5rem;font-size:.875rem;">You've used all your free searches. Upgrade for unlimited access.</p>
-            <div style="display:grid;gap:.75rem;">
-                <div style="background:var(--bg);border:1px solid rgba(59,130,246,.35);border-radius:.75rem;padding:1.25rem;">
-                    <div style="font-weight:700;font-size:1.5rem;margin-bottom:.25rem;">$19 <span style="font-size:.875rem;font-weight:400;color:var(--text-muted);">/ month</span></div>
-                    <ul style="list-style:none;font-size:.8rem;color:var(--text-dim);display:flex;flex-direction:column;gap:.4rem;">
-                        <li>✓ Unlimited searches</li>
-                        <li>✓ Full data reports</li>
-                        <li>✓ Dark web monitoring</li>
-                        <li>✓ Crypto tracking</li>
-                    </ul>
-                    <button class="btn btn-gold btn-block" style="margin-top:1rem;" onclick="showToast('Redirecting to checkout…','success');closeModal()">Get Pro Now</button>
-                </div>
+            <div style="background:var(--bg);border:1px solid rgba(59,130,246,.35);border-radius:.75rem;padding:1.25rem;">
+                <div style="font-weight:700;font-size:1.5rem;margin-bottom:.25rem;">$19 <span style="font-size:.875rem;font-weight:400;color:var(--text-muted);">/ month</span></div>
+                <ul style="list-style:none;font-size:.8rem;color:var(--text-dim);display:flex;flex-direction:column;gap:.4rem;">
+                    <li>✓ Unlimited searches</li><li>✓ Full data reports</li>
+                    <li>✓ Dark web monitoring</li><li>✓ Crypto tracking</li>
+                </ul>
+                <button class="btn btn-gold btn-block" style="margin-top:1rem;" onclick="showToast('Redirecting to checkout…','success');closeModal()">Get Pro Now</button>
             </div>`;
         modal.classList.add('active');
     }
@@ -1217,14 +1384,13 @@
         const body  = document.getElementById('modalBody');
         modal.classList.add('active');
 
-        const proTools = { crypto:{ label:'₿ Crypto Tracking', icon:'₿' }, darkweb:{ label:'🕸️ Dark Web Monitor', icon:'🕸️' }, report:{ label:'📄 Full Report', icon:'📄' } };
+        const proTools = { crypto:{label:'₿ Crypto Tracking',icon:'₿'}, darkweb:{label:'🕸️ Dark Web Monitor',icon:'🕸️'}, report:{label:'📄 Full Report',icon:'📄'} };
         if(proTools[tool]) {
             title.textContent = proTools[tool].label;
             body.innerHTML = `
                 <div style="text-align:center;padding:1.5rem 0;">
                     <div style="font-size:3rem;margin-bottom:1rem;">${proTools[tool].icon}</div>
-                    <h3 style="margin-bottom:.5rem;">${proTools[tool].label}</h3>
-                    <p style="color:var(--text-muted);font-size:.875rem;margin-bottom:1.5rem;">This feature is available on the Pro plan and above.</p>
+                    <p style="color:var(--text-muted);font-size:.875rem;margin-bottom:1.5rem;">This feature is available on the Pro plan.</p>
                     <button class="btn btn-gold btn-block" onclick="showSection('pricing',event);closeModal()">⚡ Upgrade to Pro — $19/mo</button>
                 </div>`;
             return;
@@ -1232,19 +1398,13 @@
 
         if(tool === 'email') {
             title.textContent = '📧 Email Intelligence';
-            body.innerHTML = `
-                <div class="form-group"><label>Email Address</label><input type="email" class="form-control" id="toolEmail" placeholder="user@example.com" onkeypress="if(event.key==='Enter')runTool('email')"></div>
-                <button class="btn btn-primary btn-block" onclick="runTool('email')">🔍 Analyze Email</button>`;
+            body.innerHTML = `<div class="form-group"><label>Email Address</label><input type="email" class="form-control" id="toolEmail" placeholder="user@example.com" onkeypress="if(event.key==='Enter')runTool('email')"></div><button class="btn btn-primary btn-block" onclick="runTool('email')">🔍 Analyze Email</button>`;
         } else if(tool === 'phone') {
             title.textContent = '📱 Phone Lookup';
-            body.innerHTML = `
-                <div class="form-group"><label>Phone Number</label><input type="tel" class="form-control" id="toolPhone" placeholder="+1 555-123-4567" onkeypress="if(event.key==='Enter')runTool('phone')"></div>
-                <button class="btn btn-primary btn-block" onclick="runTool('phone')">🔍 Lookup Number</button>`;
+            body.innerHTML = `<div class="form-group"><label>Phone Number</label><input type="tel" class="form-control" id="toolPhone" placeholder="+1 555-123-4567" onkeypress="if(event.key==='Enter')runTool('phone')"></div><button class="btn btn-primary btn-block" onclick="runTool('phone')">🔍 Lookup Number</button>`;
         } else if(tool === 'domain') {
             title.textContent = '🌐 Domain / IP Lookup';
-            body.innerHTML = `
-                <div class="form-group"><label>Domain or IP Address</label><input type="text" class="form-control" id="toolDomain" placeholder="example.com or 8.8.8.8" onkeypress="if(event.key==='Enter')runTool('domain')"></div>
-                <button class="btn btn-primary btn-block" onclick="runTool('domain')">🔍 Analyze</button>`;
+            body.innerHTML = `<div class="form-group"><label>Domain or IP</label><input type="text" class="form-control" id="toolDomain" placeholder="example.com or 8.8.8.8" onkeypress="if(event.key==='Enter')runTool('domain')"></div><button class="btn btn-primary btn-block" onclick="runTool('domain')">🔍 Analyze</button>`;
         }
     }
 
@@ -1264,9 +1424,9 @@
 
     function closeModal() { document.getElementById('modal').classList.remove('active'); }
 
-    /* ── Social Hunt ── */
+    /* ── Social Hunt (calls backend) ── */
     async function huntSocial() {
-        const user = document.getElementById('socialInput').value.trim();
+        const user = document.getElementById('socialInput').value.trim().replace(/^@/, '');
         if(!user) { showToast('Enter a username', 'warning'); return; }
 
         const grid    = document.getElementById('socialResults');
@@ -1279,29 +1439,50 @@
         summary.style.display = 'none';
         loading.style.display = 'block';
         bar.style.width = '0%';
+        status.textContent = 'Connecting to backend…';
 
-        // build skeleton grid
-        grid.innerHTML = PLATFORMS.map(p => `
-            <div class="platform-item checking" id="plat-${p.name.replace(/\W/g,'')}" >
+        const { ok, status: httpStatus, data } = await apiFetch('/api/search/social', {
+            method: 'POST', body: JSON.stringify({ username: user }),
+        });
+
+        if (httpStatus === 429) {
+            loading.style.display = 'none';
+            showToast('Daily quota reached — upgrade for unlimited access', 'warning');
+            showUpgradeModal();
+            return;
+        }
+        if (!ok) {
+            loading.style.display = 'none';
+            showToast(data?.error || 'Social hunt failed', 'error');
+            return;
+        }
+
+        const results = data.results || [];
+        const total   = results.length;
+
+        // Render skeleton
+        grid.innerHTML = results.map(p => `
+            <div class="platform-item checking" id="plat-${CSS.escape(p.name.replace(/\W/g,''))}">
                 <div class="platform-icon">${p.icon}</div>${p.name}
                 <div class="platform-status">…</div>
             </div>`).join('');
 
+        // Reveal results one by one for UX drama
         let found = 0;
-        for(let i = 0; i < PLATFORMS.length; i++) {
-            await sleep(80 + Math.random()*120);
-            const p   = PLATFORMS[i];
-            const id  = 'plat-' + p.name.replace(/\W/g,'');
-            const el  = document.getElementById(id);
-            const hit = Math.random() > 0.45;
-            if(hit) found++;
-            bar.style.width = ((i+1)/PLATFORMS.length*100)+'%';
-            status.textContent = `Checking ${p.name}…`;
+        for(let i = 0; i < results.length; i++) {
+            const p  = results[i];
+            const el = document.getElementById('plat-' + p.name.replace(/\W/g,''));
+            bar.style.width = ((i+1) / total * 100) + '%';
+            status.textContent = `Checked ${p.name}…`;
             if(el) {
-                el.className = 'platform-item ' + (hit ? 'found' : 'not-found');
-                el.innerHTML = `<div class="platform-icon">${p.icon}</div>${p.name}<div class="platform-status">${hit?'✓ Found':'✗'}</div>`;
-                if(hit) el.onclick = () => window.open(p.url + user, '_blank');
+                const hit = p.status === 'found';
+                const unk = p.status === 'unknown';
+                if(hit) found++;
+                el.className = 'platform-item ' + (hit ? 'found' : unk ? 'checking' : 'not-found');
+                el.innerHTML = `<div class="platform-icon">${p.icon}</div>${p.name}<div class="platform-status">${hit ? '✓ Found' : unk ? '? Unknown' : '✗'}</div>`;
+                if(hit) el.onclick = () => window.open(p.url, '_blank');
             }
+            await sleep(60);
         }
 
         loading.style.display = 'none';
@@ -1310,19 +1491,16 @@
             <div class="result-card" style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:.75rem;">
                 <div>
                     <strong>Hunt complete for <span class="mono" style="color:var(--primary);">@${user}</span></strong>
-                    <p style="font-size:.78rem;color:var(--text-muted);margin-top:.25rem;">${found} accounts found across ${PLATFORMS.length} platforms</p>
+                    <p style="font-size:.78rem;color:var(--text-muted);margin-top:.25rem;">${data.summary.found} confirmed • ${total} platforms checked</p>
                 </div>
                 <button class="btn btn-gold btn-sm" onclick="showSection('pricing',event)">📄 Full Report</button>
             </div>`;
 
-        showToast(`Found ${found} profiles for @${user}`, 'success');
+        showToast(`Found ${data.summary.found} confirmed profiles for @${user}`, 'success');
     }
 
     /* ── Image Analysis ── */
-    function handleImage(e) {
-        const file = e.target.files[0];
-        if(file) processImage(file);
-    }
+    function handleImage(e) { const file = e.target.files[0]; if(file) processImage(file); }
     function handleDrop(e) {
         e.preventDefault();
         document.getElementById('dropZone').classList.remove('dragover');
@@ -1337,10 +1515,7 @@
             const img = document.getElementById('preview');
             img.src = e.target.result;
             img.style.display = 'block';
-            img.onload = () => {
-                window._imgWidth  = img.naturalWidth;
-                window._imgHeight = img.naturalHeight;
-            };
+            img.onload = () => { window._imgWidth = img.naturalWidth; window._imgHeight = img.naturalHeight; };
             document.getElementById('imageActions').style.display = 'flex';
             showToast('Image loaded — click Analyze', 'info');
         };
@@ -1354,15 +1529,12 @@
         const h   = window._imgHeight || '—';
         const sz  = currentImage.size;
         const szStr = sz > 1048576 ? (sz/1048576).toFixed(2)+' MB' : (sz/1024).toFixed(1)+' KB';
-
-        // Attempt EXIF reading via ArrayBuffer
         const reader = new FileReader();
         reader.onload = e => {
             const buf  = e.target.result;
             const view = new DataView(buf);
             let gps = null;
             try { gps = extractGPS(view); } catch(_) {}
-
             r.innerHTML = `
             <h3 style="margin:1.5rem 0 1rem;font-size:.95rem;">🔬 EXIF Analysis Results</h3>
             <div class="result-card">
@@ -1395,15 +1567,12 @@
 
     /* Minimal EXIF GPS extractor */
     function extractGPS(view) {
-        // Check JPEG SOI
         if(view.getUint16(0, false) !== 0xFFD8) return null;
         let offset = 2;
         while(offset < view.byteLength - 2) {
             const marker = view.getUint16(offset, false);
             if(marker === 0xFFE1) {
-                const len = view.getUint16(offset+2, false);
                 const exifHeader = offset + 4;
-                // Check Exif header
                 if(view.getUint32(exifHeader, false) !== 0x45786966) return null;
                 const tiffStart = exifHeader + 6;
                 const bigEndian = view.getUint16(tiffStart, false) === 0x4D4D;
@@ -1411,13 +1580,13 @@
                 const numEntries = view.getUint16(tiffStart + ifdOffset, !bigEndian);
                 for(let i = 0; i < numEntries; i++) {
                     const tag = view.getUint16(tiffStart + ifdOffset + 2 + i*12, !bigEndian);
-                    if(tag === 0x8825) { // GPS IFD
-                        const gpsOff  = view.getUint32(tiffStart + ifdOffset + 2 + i*12 + 8, !bigEndian);
-                        const gpsNum  = view.getUint16(tiffStart + gpsOff, !bigEndian);
+                    if(tag === 0x8825) {
+                        const gpsOff = view.getUint32(tiffStart + ifdOffset + 2 + i*12 + 8, !bigEndian);
+                        const gpsNum = view.getUint16(tiffStart + gpsOff, !bigEndian);
                         let latRef='N', lonRef='E', lat=null, lon=null;
                         for(let j=0; j<gpsNum; j++) {
-                            const gt = view.getUint16(tiffStart+gpsOff+2+j*12, !bigEndian);
-                            const goff= view.getUint32(tiffStart+gpsOff+2+j*12+8, !bigEndian);
+                            const gt   = view.getUint16(tiffStart+gpsOff+2+j*12, !bigEndian);
+                            const goff = view.getUint32(tiffStart+gpsOff+2+j*12+8, !bigEndian);
                             if(gt===1) latRef = String.fromCharCode(view.getUint8(tiffStart+gpsOff+2+j*12+8));
                             if(gt===3) lonRef = String.fromCharCode(view.getUint8(tiffStart+gpsOff+2+j*12+8));
                             if(gt===2) lat = readRationals(view, tiffStart+goff, bigEndian);
@@ -1464,8 +1633,9 @@
         }, 30);
     }
 
-    /* Start counters when page loads */
+    /* ── On load ── */
     window.addEventListener('load', () => {
+        loadCurrentUser();
         setTimeout(() => {
             const u = document.getElementById('statUsers');
             const s = document.getElementById('statSearches');
@@ -1474,5 +1644,6 @@
         }, 500);
     });
 </script>
+
 </body>
 </html>
