@@ -21,7 +21,8 @@ const DISPOSABLE_DOMAINS = new Set([
  * Validate an email address and check MX records.
  */
 async function analyzeEmail(email) {
-  const [, domain] = email.toLowerCase().split('@');
+  const atIndex = email.lastIndexOf('@');
+  const domain  = atIndex >= 0 ? email.slice(atIndex + 1).toLowerCase() : null;
   if (!domain) return { valid: false, reason: 'Missing domain part' };
 
   const isDisposable = DISPOSABLE_DOMAINS.has(domain);

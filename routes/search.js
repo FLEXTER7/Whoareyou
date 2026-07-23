@@ -11,8 +11,11 @@ const router = express.Router();
 
 const FREE_DAILY_LIMIT = 5;
 
+const VALID_TYPES = new Set(['email', 'phone', 'ip', 'domain', 'username', 'all']);
+
 function detectType(input) {
-  if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(input)) return 'email';
+  // Guard length before running regexes to prevent ReDoS
+  if (input.length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(input)) return 'email';
   if (/^\+?[\d\s\-()]{10,}$/.test(input)) return 'phone';
   if (/^(?:(?:25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\.){3}(?:25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)$/.test(input)) return 'ip';
   if (/^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z]{2,})+$/i.test(input)) return 'domain';
@@ -26,9 +29,11 @@ router.post('/', optionalAuth, async (req, res) => {
     return res.status(400).json({ error: 'query is required' });
   }
   const input = query.trim();
-  if (!input) return res.status(400).json({ error: 'query must not be empty' });
+  if (!input || input.length > 500) return res.status(400).json({ error: 'query must not be empty (max 500 chars)' });
 
-  const type = forcedType && forcedType !== 'all' ? forcedType : detectType(input);
+  // Restrict forcedType to a known whitelist to prevent tainted values reaching logs
+  const safeForced = VALID_TYPES.has(forcedType) ? forcedType : null;
+  const type = safeForced && safeForced !== 'all' ? safeForced : detectType(input);
 
   // Quota enforcement for authenticated users
   if (req.user) {
@@ -58,6 +63,7 @@ router.post('/', optionalAuth, async (req, res) => {
 
     return res.json({ type, query: input, data, quota });
   } catch (err) {
+    // `type` is restricted to VALID_TYPES above — safe to log
     console.error(`[search] ${type} lookup failed:`, err.message);
     return res.status(502).json({ error: 'Upstream lookup failed — please try again' });
   }

@@ -22,6 +22,10 @@ router.post('/register', async (req, res) => {
   if (!email || !username || !password) {
     return res.status(400).json({ error: 'email, username and password are required' });
   }
+  // Guard against ReDoS: validate length before regex
+  if (typeof email !== 'string' || email.length > 254) {
+    return res.status(400).json({ error: 'Invalid email address' });
+  }
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
     return res.status(400).json({ error: 'Invalid email address' });
   }

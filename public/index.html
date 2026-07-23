@@ -1116,12 +1116,26 @@
         if(btn) btn.classList.add('active');
     }
 
+    /* ── HTML escape helper ── */
+    function esc(str) {
+        if (str == null) return '';
+        return String(str)
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;')
+            .replace(/'/g, '&#39;');
+    }
+
     /* ── Toast ── */
     function showToast(msg, type='info') {
         const t = document.createElement('div');
         t.className = 'toast ' + type;
         const icons = { success:'✅', error:'❌', warning:'⚠️', info:'ℹ️' };
-        t.innerHTML = `<span>${icons[type]||''}</span> ${msg}`;
+        const icon = document.createElement('span');
+        icon.textContent = icons[type] || '';
+        t.appendChild(icon);
+        t.appendChild(document.createTextNode(' ' + msg));
         document.getElementById('toasts').appendChild(t);
         setTimeout(() => { t.style.opacity='0'; t.style.transition='opacity .3s'; setTimeout(()=>t.remove(),350); }, 3000);
     }
@@ -1190,15 +1204,16 @@
     /* ── Display API Results ── */
     function displayApiResults({ type, query, data }) {
         const container = document.getElementById('results');
-        const escInput  = query.replace(/</g,'&lt;').replace(/>/g,'&gt;');
+        const safeQuery = esc(query);
+        const safeType  = esc(type.toUpperCase());
 
         let html = `
             <div class="result-header">
-                <div class="result-title">Results for: <span class="mono" style="color:var(--primary);">${escInput}</span>
-                    <span class="badge badge-info" style="margin-left:.5rem;">${type.toUpperCase()}</span>
+                <div class="result-title">Results for: <span class="mono" style="color:var(--primary);">${safeQuery}</span>
+                    <span class="badge badge-info" style="margin-left:.5rem;">${safeType}</span>
                 </div>
                 <div class="result-actions">
-                    <button class="btn btn-secondary btn-sm" onclick="copyResults('${escInput}')">📋 Copy</button>
+                    <button class="btn btn-secondary btn-sm" id="copyBtn">📋 Copy</button>
                     <button class="btn btn-gold btn-sm" onclick="showSection('pricing',event)">📄 Full Report</button>
                 </div>
             </div>`;
@@ -1219,22 +1234,30 @@
             </div>`;
 
         container.innerHTML = html;
+        // Attach copy button handler safely (avoids inline onclick with user data)
+        const copyBtn = document.getElementById('copyBtn');
+        if (copyBtn) copyBtn.addEventListener('click', () => copyResults(query));
         container.classList.add('active');
     }
 
     function renderIpResults(d) {
-        const flag = d.country_code ? `<img src="https://flagcdn.com/20x15/${d.country_code.toLowerCase()}.png" alt="${d.country_code}" style="vertical-align:middle;margin-right:4px;">` : '';
+        const cc   = d.country_code ? d.country_code.toLowerCase().replace(/[^a-z]/g, '') : '';
+        const flag = cc ? `<img src="https://flagcdn.com/20x15/${cc}.png" alt="${esc(d.country_code)}" style="vertical-align:middle;margin-right:4px;">` : '';
         return `
         <div class="result-card">
             <div class="result-card-header">
                 <div class="result-card-icon rc-blue">🌍</div>
                 <div><strong>IP Geolocation</strong><br><small class="text-muted">Live data via ip-api.com</small></div>
             </div>
-            <div class="detail-row"><span class="detail-label">IP Address</span><span class="detail-value mono">${d.ip}</span></div>
-            <div class="detail-row"><span class="detail-label">Country</span><span class="detail-value">${flag}${d.country || '—'}</span></div>
-            <div class="detail-row"><span class="detail-label">Region / City</span><span class="detail-value">${d.region || '—'}, ${d.city || '—'}</span></div>
-            <div class="detail-row"><span class="detail-label">ZIP / Postal</span><span class="detail-value">${d.zip || '—'}</span></div>
-            <div class="detail-row"><span class="detail-label">Coordinates</span><span class="detail-value mono">${d.lat}, ${d.lon}</span></div>
+            <div class="detail-row"><span class="detail-label">IP Address</span><span class="detail-value mono">${esc(d.ip)}</span></div>
+            <div class="detail-row"><span class="detail-label">Country</span><span class="detail-value">${flag}${esc(d.country) || '—'}</span></div>
+            <div class="detail-row"><span class="detail-label">Region / City</span><span class="detail-value">${esc(d.region) || '—'}, ${esc(d.city) || '—'}</span></div>
+            <div class="detail-row"><span class="detail-label">ZIP / Postal</span><span class="detail-value">${esc(d.zip) || '—'}</span></div>
+            <div class="detail-row"><span class="detail-label">Coordinates</span><span class="detail-value mono">${esc(d.lat)}, ${esc(d.lon)}</span></div>
+            <div class="detail-row"><span class="detail-label">ISP</span><span class="detail-value">${esc(d.isp) || '—'}</span></div>
+            <div class="detail-row"><span class="detail-label">Organisation</span><span class="detail-value">${esc(d.org) || '—'}</span></div>
+            <div class="detail-row"><span class="detail-label">ASN</span><span class="detail-value mono">${esc(d.asn) || '—'}</span></div>
+        </div>
             <div class="detail-row"><span class="detail-label">ISP</span><span class="detail-value">${d.isp || '—'}</span></div>
             <div class="detail-row"><span class="detail-label">Organisation</span><span class="detail-value">${d.org || '—'}</span></div>
             <div class="detail-row"><span class="detail-label">ASN</span><span class="detail-value mono">${d.asn || '—'}</span></div>
@@ -1254,21 +1277,21 @@
     function renderDomainResults(d) {
         const w = d.whois || {};
         const dns_ = d.dns || {};
-        const nsHtml = w.nameservers?.length ? w.nameservers.join(', ') : (dns_.ns?.join(', ') || '—');
-        const aHtml  = dns_.a?.slice(0,3).join(', ') || '—';
-        const mxHtml = dns_.mx?.slice(0,2).map(m => m.host).join(', ') || '—';
+        const nsHtml = w.nameservers?.length ? w.nameservers.map(esc).join(', ') : (dns_.ns?.map(esc).join(', ') || '—');
+        const aHtml  = dns_.a?.slice(0,3).map(esc).join(', ') || '—';
+        const mxHtml = dns_.mx?.slice(0,2).map(m => esc(m.host)).join(', ') || '—';
         return `
         <div class="result-card">
             <div class="result-card-header">
                 <div class="result-card-icon rc-blue">🌐</div>
                 <div><strong>WHOIS / RDAP</strong><br><small class="text-muted">Live via rdap.org</small></div>
             </div>
-            <div class="detail-row"><span class="detail-label">Domain</span><span class="detail-value mono">${d.domain}</span></div>
-            <div class="detail-row"><span class="detail-label">Registrar</span><span class="detail-value">${w.registrar || '—'}</span></div>
-            <div class="detail-row"><span class="detail-label">Registered</span><span class="detail-value">${w.registered || '—'}</span></div>
-            <div class="detail-row"><span class="detail-label">Expires</span><span class="detail-value">${w.expires || '—'}</span></div>
-            <div class="detail-row"><span class="detail-label">Last Updated</span><span class="detail-value">${w.updated || '—'}</span></div>
-            <div class="detail-row"><span class="detail-label">Status</span><span class="detail-value">${w.status || '—'}</span></div>
+            <div class="detail-row"><span class="detail-label">Domain</span><span class="detail-value mono">${esc(d.domain)}</span></div>
+            <div class="detail-row"><span class="detail-label">Registrar</span><span class="detail-value">${esc(w.registrar) || '—'}</span></div>
+            <div class="detail-row"><span class="detail-label">Registered</span><span class="detail-value">${esc(w.registered) || '—'}</span></div>
+            <div class="detail-row"><span class="detail-label">Expires</span><span class="detail-value">${esc(w.expires) || '—'}</span></div>
+            <div class="detail-row"><span class="detail-label">Last Updated</span><span class="detail-value">${esc(w.updated) || '—'}</span></div>
+            <div class="detail-row"><span class="detail-label">Status</span><span class="detail-value">${esc(w.status) || '—'}</span></div>
         </div>
         <div class="result-card">
             <div class="result-card-header">
@@ -1285,8 +1308,8 @@
 
     function renderEmailResults(d) {
         const di = d.domain_info;
-        const ageStr = di ? `${di.age_years}y ${di.age_months}m (since ${di.registered})` : '—';
-        const mxStr  = d.mx_records?.slice(0,2).map(r => r.host).join(', ') || '—';
+        const ageStr = di ? `${esc(di.age_years)}y ${esc(di.age_months)}m (since ${esc(di.registered)})` : '—';
+        const mxStr  = d.mx_records?.slice(0,2).map(r => esc(r.host)).join(', ') || '—';
         return `
         <div class="result-card">
             <div class="result-card-header">
@@ -1297,7 +1320,7 @@
             <div class="detail-row"><span class="detail-label">Disposable</span><span class="badge ${d.is_disposable ? 'badge-warning' : 'badge-success'}">${d.is_disposable ? '⚠ Yes' : '✓ No'}</span></div>
             <div class="detail-row"><span class="detail-label">MX Records</span><span class="badge ${d.mx_valid ? 'badge-success' : 'badge-warning'}">${d.mx_valid ? '✓ Active' : '⚠ None found'}</span></div>
             <div class="detail-row"><span class="detail-label">MX Hosts</span><span class="detail-value">${mxStr}</span></div>
-            <div class="detail-row"><span class="detail-label">Domain</span><span class="detail-value mono">${d.domain}</span></div>
+            <div class="detail-row"><span class="detail-label">Domain</span><span class="detail-value mono">${esc(d.domain)}</span></div>
             <div class="detail-row"><span class="detail-label">Domain Age</span><span class="detail-value">${ageStr}</span></div>
         </div>
         <div class="result-card">
@@ -1328,13 +1351,13 @@
             </div>
             <div class="detail-row"><span class="detail-label">Number</span><span class="detail-value mono">${d.phone}</span></div>
             <div class="detail-row"><span class="detail-label">Valid Format</span><span class="badge ${d.valid ? 'badge-success' : 'badge-warning'}">${d.valid ? '✓ Valid' : '⚠ Check format'}</span></div>
-            <div class="detail-row"><span class="detail-label">Country</span><span class="detail-value">${d.country}</span></div>
-            <div class="detail-row"><span class="detail-label">Country Code</span><span class="detail-value mono">${d.country_code || '—'}</span></div>
+            <div class="detail-row"><span class="detail-label">Country</span><span class="detail-value">${esc(d.country)}</span></div>
+            <div class="detail-row"><span class="detail-label">Country Code</span><span class="detail-value mono">${esc(d.country_code) || '—'}</span></div>
         </div>
         <div class="result-card">
             <div class="result-card-header">
                 <div class="result-card-icon rc-yellow">🚨</div>
-                <div><strong>Carrier &amp; Owner</strong><br><small class="text-muted">${d.note}</small></div>
+                <div><strong>Carrier &amp; Owner</strong><br><small class="text-muted">${esc(d.note)}</small></div>
             </div>
             <div class="detail-row locked"><span class="detail-label">Carrier</span><span class="detail-value"><span class="lock-overlay" onclick="showSection('pricing',event)">🔒 Pro</span></span></div>
             <div class="detail-row locked"><span class="detail-label">Line Type</span><span class="detail-value"><span class="lock-overlay" onclick="showSection('pricing',event)">🔒 Pro</span></span></div>
@@ -1347,9 +1370,9 @@
         <div class="result-card">
             <div class="result-card-header">
                 <div class="result-card-icon rc-purple">👤</div>
-                <div><strong>Username: @${d.username}</strong><br><small class="text-muted">Use Social Hunt for full platform scan</small></div>
+                <div><strong>Username: @${esc(d.username)}</strong><br><small class="text-muted">Use Social Hunt for full platform scan</small></div>
             </div>
-            <div class="detail-row"><span class="detail-label">Note</span><span class="detail-value">${d.note}</span></div>
+            <div class="detail-row"><span class="detail-label">Note</span><span class="detail-value">${esc(d.note)}</span></div>
         </div>`;
     }
 
@@ -1463,7 +1486,7 @@
         // Render skeleton
         grid.innerHTML = results.map(p => `
             <div class="platform-item checking" id="plat-${CSS.escape(p.name.replace(/\W/g,''))}">
-                <div class="platform-icon">${p.icon}</div>${p.name}
+                <div class="platform-icon">${esc(p.icon)}</div>${esc(p.name)}
                 <div class="platform-status">…</div>
             </div>`).join('');
 
@@ -1479,7 +1502,7 @@
                 const unk = p.status === 'unknown';
                 if(hit) found++;
                 el.className = 'platform-item ' + (hit ? 'found' : unk ? 'checking' : 'not-found');
-                el.innerHTML = `<div class="platform-icon">${p.icon}</div>${p.name}<div class="platform-status">${hit ? '✓ Found' : unk ? '? Unknown' : '✗'}</div>`;
+                el.innerHTML = `<div class="platform-icon">${esc(p.icon)}</div>${esc(p.name)}<div class="platform-status">${hit ? '✓ Found' : unk ? '? Unknown' : '✗'}</div>`;
                 if(hit) el.onclick = () => window.open(p.url, '_blank');
             }
             await sleep(60);
@@ -1490,7 +1513,7 @@
         summary.innerHTML = `
             <div class="result-card" style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:.75rem;">
                 <div>
-                    <strong>Hunt complete for <span class="mono" style="color:var(--primary);">@${user}</span></strong>
+                    <strong>Hunt complete for <span class="mono" style="color:var(--primary);">@${esc(user)}</span></strong>
                     <p style="font-size:.78rem;color:var(--text-muted);margin-top:.25rem;">${data.summary.found} confirmed • ${total} platforms checked</p>
                 </div>
                 <button class="btn btn-gold btn-sm" onclick="showSection('pricing',event)">📄 Full Report</button>

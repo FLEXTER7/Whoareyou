@@ -37,7 +37,8 @@ db.exec(`
  * Return number of searches a user has made today (UTC day boundary).
  */
 function searchesToday(userId) {
-  const dayStart = Math.floor(Date.now() / 1000) - (Math.floor(Date.now() / 1000) % 86400);
+  const now = Math.floor(Date.now() / 1000);
+  const dayStart = now - (now % 86400);
   const row = db
     .prepare('SELECT COUNT(*) AS cnt FROM searches WHERE user_id = ? AND searched_at >= ?')
     .get(userId, dayStart);
