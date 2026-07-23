@@ -1217,13 +1217,13 @@
         const body  = document.getElementById('modalBody');
         modal.classList.add('active');
 
-        const proTools = { crypto:'₿ Crypto Tracking', darkweb:'🕸️ Dark Web Monitor', report:'📄 Full Report' };
+        const proTools = { crypto:{ label:'₿ Crypto Tracking', icon:'₿' }, darkweb:{ label:'🕸️ Dark Web Monitor', icon:'🕸️' }, report:{ label:'📄 Full Report', icon:'📄' } };
         if(proTools[tool]) {
-            title.textContent = proTools[tool];
+            title.textContent = proTools[tool].label;
             body.innerHTML = `
                 <div style="text-align:center;padding:1.5rem 0;">
-                    <div style="font-size:3rem;margin-bottom:1rem;">${['₿','🕸️','📄'][Object.keys(proTools).indexOf(tool)]}</div>
-                    <h3 style="margin-bottom:.5rem;">${proTools[tool]}</h3>
+                    <div style="font-size:3rem;margin-bottom:1rem;">${proTools[tool].icon}</div>
+                    <h3 style="margin-bottom:.5rem;">${proTools[tool].label}</h3>
                     <p style="color:var(--text-muted);font-size:.875rem;margin-bottom:1.5rem;">This feature is available on the Pro plan and above.</p>
                     <button class="btn btn-gold btn-block" onclick="showSection('pricing',event);closeModal()">⚡ Upgrade to Pro — $19/mo</button>
                 </div>`;
@@ -1450,12 +1450,16 @@
     }
 
     /* ── Animated stat counters ── */
-    function animateCounter(el, target, suffix) {
+    function animateCounter(el, target, suffix, divisor) {
         let current = 0;
         const step = target / 40;
         const timer = setInterval(() => {
             current = Math.min(current + step, target);
-            el.textContent = current >= 1000 ? (current/1000).toFixed(1)+'K'+suffix : Math.round(current)+suffix;
+            if(divisor) {
+                el.textContent = (current / divisor).toFixed(1) + suffix;
+            } else {
+                el.textContent = current >= 1000 ? (current / 1000).toFixed(1) + 'K' + suffix : Math.round(current) + suffix;
+            }
             if(current >= target) clearInterval(timer);
         }, 30);
     }
@@ -1466,7 +1470,7 @@
             const u = document.getElementById('statUsers');
             const s = document.getElementById('statSearches');
             if(u) animateCounter(u, 12400, '+');
-            if(s) { let v = 0; const t = setInterval(()=>{ v=Math.min(v+53000,2100000); s.textContent=(v/1000000).toFixed(1)+'M+'; if(v>=2100000)clearInterval(t); },30); }
+            if(s) animateCounter(s, 2100, 'M+', 1000);
         }, 500);
     });
 </script>
