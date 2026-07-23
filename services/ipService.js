@@ -5,6 +5,7 @@
  * Returns a normalised result object.
  */
 async function lookupIP(ip) {
+  // ip-api.com free tier only supports HTTP (HTTPS requires a paid plan)
   const url = `http://ip-api.com/json/${encodeURIComponent(ip)}?fields=status,message,country,countryCode,regionName,city,zip,lat,lon,isp,org,as,query,mobile,proxy,hosting`;
 
   const res = await fetch(url, { signal: AbortSignal.timeout(8000) });
