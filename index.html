@@ -1193,7 +1193,7 @@
         <div class="result-card">
             <div style="margin-bottom:.75rem;font-size:.8rem;color:var(--text-muted);">Found accounts (click to visit)</div>
             <div class="platform-grid" style="grid-template-columns:repeat(auto-fill,minmax(110px,1fr));">
-                ${found.map(p=>`<a href="${escHtml(p.url)}${urlUser}" target="_blank" class="platform-item found"><div class="platform-icon">${p.icon}</div>${p.name}<div class="platform-status">✓ Found</div></a>`).join('')}
+                ${found.map(p=>`<a href="${p.url}${urlUser}" target="_blank" class="platform-item found"><div class="platform-icon">${p.icon}</div>${p.name}<div class="platform-status">✓ Found</div></a>`).join('')}
                 ${notFound.map(p=>`<div class="platform-item not-found"><div class="platform-icon">${p.icon}</div>${p.name}<div class="platform-status">✗</div></div>`).join('')}
             </div>
         </div>`;
