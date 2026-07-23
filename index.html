@@ -855,6 +855,16 @@
 
 <!-- ══ SCRIPT ══ -->
 <script>
+    /* ── HTML escape helper ── */
+    function escHtml(s) {
+        return String(s)
+            .replace(/&/g,'&amp;')
+            .replace(/</g,'&lt;')
+            .replace(/>/g,'&gt;')
+            .replace(/"/g,'&quot;')
+            .replace(/'/g,'&#39;');
+    }
+
     /* ── State ── */
     let currentType = 'all';
     let currentImage = null;
@@ -953,7 +963,10 @@
         const t = document.createElement('div');
         t.className = 'toast ' + type;
         const icons = { success:'✅', error:'❌', warning:'⚠️', info:'ℹ️' };
-        t.innerHTML = `<span>${icons[type]||''}</span> ${msg}`;
+        const icon = document.createElement('span');
+        icon.textContent = icons[type] || '';
+        t.appendChild(icon);
+        t.appendChild(document.createTextNode(' ' + msg));
         document.getElementById('toasts').appendChild(t);
         setTimeout(() => { t.style.opacity='0'; t.style.transition='opacity .3s'; setTimeout(()=>t.remove(),350); }, 3000);
     }
@@ -1006,7 +1019,7 @@
     function displayResults(input, type) {
         const container = document.getElementById('results');
 
-        const escInput = input.replace(/</g,'&lt;').replace(/>/g,'&gt;');
+        const escInput = escHtml(input);
 
         let html = `
             <div class="result-header">
@@ -1014,7 +1027,7 @@
                     <span class="badge badge-info" style="margin-left:.5rem;">${type.toUpperCase()}</span>
                 </div>
                 <div class="result-actions">
-                    <button class="btn btn-secondary btn-sm" onclick="copyResults('${escInput}')">📋 Copy</button>
+                    <button class="btn btn-secondary btn-sm" data-copy="${escInput}" onclick="copyResults(this.getAttribute('data-copy'))">📋 Copy</button>
                     <button class="btn btn-gold btn-sm" onclick="showSection('pricing',event)">📄 Full Report</button>
                 </div>
             </div>`;
@@ -1045,7 +1058,7 @@
     }
 
     function buildEmailResults(email) {
-        const domain = email.split('@')[1] || 'example.com';
+        const domain = escHtml(email.split('@')[1] || 'example.com');
         return `
         <div class="result-card">
             <div class="result-card-header">
@@ -1107,13 +1120,14 @@
     }
 
     function buildDomainResults(domain) {
+        const esc = escHtml(domain);
         return `
         <div class="result-card">
             <div class="result-card-header">
                 <div class="result-card-icon rc-blue">🌐</div>
                 <div><strong>WHOIS Overview</strong><br><small class="text-muted">Registration details</small></div>
             </div>
-            <div class="detail-row"><span class="detail-label">Domain</span><span class="detail-value mono">${domain}</span></div>
+            <div class="detail-row"><span class="detail-label">Domain</span><span class="detail-value mono">${esc}</span></div>
             <div class="detail-row"><span class="detail-label">Registrar</span><span class="detail-value">Namecheap, Inc.</span></div>
             <div class="detail-row"><span class="detail-label">Registered</span><span class="detail-value">2019-03-14</span></div>
             <div class="detail-row"><span class="detail-label">Expires</span><span class="detail-value">2026-03-14</span></div>
@@ -1134,13 +1148,14 @@
     }
 
     function buildIPResults(ip) {
+        const esc = escHtml(ip);
         return `
         <div class="result-card">
             <div class="result-card-header">
                 <div class="result-card-icon rc-blue">🌍</div>
                 <div><strong>IP Geolocation</strong><br><small class="text-muted">Location &amp; network info</small></div>
             </div>
-            <div class="detail-row"><span class="detail-label">IP Address</span><span class="detail-value mono">${ip}</span></div>
+            <div class="detail-row"><span class="detail-label">IP Address</span><span class="detail-value mono">${esc}</span></div>
             <div class="detail-row"><span class="detail-label">Type</span><span class="badge badge-success">Public IPv4</span></div>
             <div class="detail-row"><span class="detail-label">Country</span><span class="detail-value">🇺🇸 United States</span></div>
             <div class="detail-row"><span class="detail-label">City</span><span class="detail-value">Los Angeles, CA</span></div>
@@ -1161,13 +1176,15 @@
     }
 
     function buildUsernameResults(username) {
+        const escUser = escHtml(username);
+        const urlUser = encodeURIComponent(username);
         const found = PLATFORMS.slice(0, 8);
         const notFound = PLATFORMS.slice(8, 12);
         return `
         <div class="result-card">
             <div class="result-card-header">
                 <div class="result-card-icon rc-purple">👤</div>
-                <div><strong>Username: @${username}</strong><br><small class="text-muted">Quick platform scan</small></div>
+                <div><strong>Username: @${escUser}</strong><br><small class="text-muted">Quick platform scan</small></div>
             </div>
             <div class="detail-row"><span class="detail-label">Platforms Checked</span><span class="detail-value">25</span></div>
             <div class="detail-row"><span class="detail-label">Accounts Found</span><span class="badge badge-success">8 found</span></div>
@@ -1176,7 +1193,7 @@
         <div class="result-card">
             <div style="margin-bottom:.75rem;font-size:.8rem;color:var(--text-muted);">Found accounts (click to visit)</div>
             <div class="platform-grid" style="grid-template-columns:repeat(auto-fill,minmax(110px,1fr));">
-                ${found.map(p=>`<a href="${p.url}${username}" target="_blank" class="platform-item found"><div class="platform-icon">${p.icon}</div>${p.name}<div class="platform-status">✓ Found</div></a>`).join('')}
+                ${found.map(p=>`<a href="${escHtml(p.url)}${urlUser}" target="_blank" class="platform-item found"><div class="platform-icon">${p.icon}</div>${p.name}<div class="platform-status">✓ Found</div></a>`).join('')}
                 ${notFound.map(p=>`<div class="platform-item not-found"><div class="platform-icon">${p.icon}</div>${p.name}<div class="platform-status">✗</div></div>`).join('')}
             </div>
         </div>`;
@@ -1300,16 +1317,17 @@
             if(el) {
                 el.className = 'platform-item ' + (hit ? 'found' : 'not-found');
                 el.innerHTML = `<div class="platform-icon">${p.icon}</div>${p.name}<div class="platform-status">${hit?'✓ Found':'✗'}</div>`;
-                if(hit) el.onclick = () => window.open(p.url + user, '_blank');
+                if(hit) el.onclick = () => window.open(p.url + encodeURIComponent(user), '_blank');
             }
         }
 
         loading.style.display = 'none';
         summary.style.display = 'block';
+        const escUser = escHtml(user);
         summary.innerHTML = `
             <div class="result-card" style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:.75rem;">
                 <div>
-                    <strong>Hunt complete for <span class="mono" style="color:var(--primary);">@${user}</span></strong>
+                    <strong>Hunt complete for <span class="mono" style="color:var(--primary);">@${escUser}</span></strong>
                     <p style="font-size:.78rem;color:var(--text-muted);margin-top:.25rem;">${found} accounts found across ${PLATFORMS.length} platforms</p>
                 </div>
                 <button class="btn btn-gold btn-sm" onclick="showSection('pricing',event)">📄 Full Report</button>
@@ -1367,9 +1385,9 @@
             <h3 style="margin:1.5rem 0 1rem;font-size:.95rem;">🔬 EXIF Analysis Results</h3>
             <div class="result-card">
                 <div class="result-card-header"><div class="result-card-icon rc-blue">📄</div><div><strong>File Metadata</strong></div></div>
-                <div class="detail-row"><span class="detail-label">Filename</span><span class="detail-value">${currentImage.name}</span></div>
+                <div class="detail-row"><span class="detail-label">Filename</span><span class="detail-value">${escHtml(currentImage.name)}</span></div>
                 <div class="detail-row"><span class="detail-label">File Size</span><span class="detail-value">${szStr}</span></div>
-                <div class="detail-row"><span class="detail-label">MIME Type</span><span class="detail-value mono">${currentImage.type}</span></div>
+                <div class="detail-row"><span class="detail-label">MIME Type</span><span class="detail-value mono">${escHtml(currentImage.type)}</span></div>
                 <div class="detail-row"><span class="detail-label">Dimensions</span><span class="detail-value">${w} × ${h} px</span></div>
                 <div class="detail-row"><span class="detail-label">Last Modified</span><span class="detail-value">${new Date(currentImage.lastModified).toLocaleString()}</span></div>
             </div>
